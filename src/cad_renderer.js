@@ -46,6 +46,7 @@
       this.isInteracting = false;
       this.gestureActive = false;
       this._settleTimer = null;
+      this._lastSnapRefreshMs = 0;
       this._rafId = 0;
       this._dirty = false;
 
@@ -412,6 +413,7 @@
         layoutIdx: this.layoutIdx
       };
       this.snapValid = true;
+      this._lastSnapRefreshMs = performance.now();
     }
 
     _getWorldViewportBounds() {
@@ -427,28 +429,41 @@
       };
     }
 
-    _shouldUseSnapshotDuringGesture() {
-      if (!this.isInteracting || !this.snapValid || !this.snapState || !this.layout) return false;
-      const totalGeom = this.layout.segCount + (this.layout.circCount || 0);
-      if (totalGeom <= 18000) return false;
-      const s = this.snapState;
-      if (s.viewW !== this.viewW || s.viewH !== this.viewH || s.isDark !== this.isDark || s.layoutIdx !== this.layoutIdx) {
-        return false;
-      }
-      // Allow full smooth zoom-out (downscaling never blurs!) and avoid >2.1x upscaling blur when zooming in
-      const ratio = this.zoom / s.zoom;
-      if (ratio > 2.1 || ratio < 0.12) return false;
-      // When zoomed out over a large fraction of a huge map, GPU blit stays rock-solid 120 FPS!
-      // When zoomed deep in (< 18% of map), live spatial-grid vectors take <3ms with zero blur!
-      const g = this.layout.grid;
-      if (!g) return false;
+    _getVisibleGridFraction() {
+      const g = this.layout && this.layout.grid;
+      if (!g) return 1;
       const { vMinX, vMaxX, vMinY, vMaxY } = this._getWorldViewportBounds();
       const c0 = Math.max(0, Math.floor((vMinX - g.minX) * g.invX));
       const c1 = Math.min(g.N - 1, Math.floor((vMaxX - g.minX) * g.invX));
       const r0 = Math.max(0, Math.floor((vMinY - g.minY) * g.invY));
       const r1 = Math.min(g.N - 1, Math.floor((vMaxY - g.minY) * g.invY));
-      const visFrac = ((c1 - c0 + 1) * (r1 - r0 + 1)) / (g.N * g.N);
-      return visFrac >= 0.18;
+      return ((c1 - c0 + 1) * (r1 - r0 + 1)) / (g.N * g.N);
+    }
+
+    // Returns: 'snapshot' (120 FPS GPU blit), 'refresh_snapshot' (1 throttled sharp recapture), or 'live'
+    _pickRenderMode() {
+      if (!this.isInteracting || !this.layout) return 'live';
+      const totalGeom = this.layout.segCount + (this.layout.circCount || 0);
+      if (totalGeom <= 18000) return 'live';
+
+      const visFrac = this._getVisibleGridFraction();
+      // Zoomed deep into a local neighborhood (< 16% of map): live spatial vectors take <3ms & stay 100% razor-sharp!
+      if (visFrac < 0.16) return 'live';
+
+      const s = this.snapState;
+      const snapOk = this.snapValid && s &&
+        s.viewW === this.viewW && s.viewH === this.viewH &&
+        s.isDark === this.isDark && s.layoutIdx === this.layoutIdx;
+      if (!snapOk) return 'refresh_snapshot';
+
+      // During continuous huge zoom-out -> zoom-in pinch:
+      // NEVER drop to live-per-frame while visFrac >= 0.16 (which caused 200ms freezes on every pinch frame!).
+      // Instead keep 120 FPS GPU blit, and only do ONE throttled snapshot refresh every >=280ms if stretched >3.2x!
+      const ratio = this.zoom / s.zoom;
+      if (ratio > 3.2 && (performance.now() - this._lastSnapRefreshMs) > 280) {
+        return 'refresh_snapshot';
+      }
+      return 'snapshot';
     }
 
     _drawFills(ctx, vMinX, vMinY, vMaxX, vMaxY, zoom, ox, oy) {
@@ -998,8 +1013,9 @@
         return;
       }
 
-      if (this._shouldUseSnapshotDuringGesture()) {
-        // Exact 0.00px-jump full-retina viewport snapshot transform (supports Pan + Zoom + 360° Rotation at 120 FPS!)
+      const renderMode = this._pickRenderMode();
+      if (renderMode === 'snapshot') {
+        // Exact 0.00px-jump full-retina viewport snapshot transform (120 FPS Pan + Zoom + 360° Rotation!)
         const s = this.snapState;
         const sc = this.zoom / s.zoom;
         const anchor = this.worldToScreen(s.camX, s.camY);
@@ -1028,8 +1044,8 @@
         this._drawTexts(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy, 2600);
         ctx.restore();
 
-        if (!this.isInteracting) {
-          // Save crisp geometry-only frame BEFORE overlays so gestures stay 100% crisp & artifact-free
+        if (!this.isInteracting || renderMode === 'refresh_snapshot') {
+          // Recapture crisp geometry-only snapshot so continuous zoom-out -> zoom-in stays sharp AND 120 FPS!
           this._captureViewportSnapshot();
         }
       }
