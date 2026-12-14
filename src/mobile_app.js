@@ -18,6 +18,10 @@
       drawerOpen: 'नई DWG / DXF खोलें',
       drawerInfo: 'ड्रॉइंग जानकारी',
       drawerRotate: 'नक्शा घुमाएँ (360°)',
+      aboutApp: 'ऐप के बारे में',
+      aboutDesc: 'हल्का 60 FPS ऑफ़लाइन AutoCAD .dwg व .dxf व्यूअर — लेयर्स, माप (OSNAP), टेक्स्ट सर्च, 360° रोटेशन और डार्क/पेपर थीम के साथ।',
+      aboutTrust: '100% ऑफ़लाइन • शून्य ट्रैकिंग • शून्य विज्ञापन',
+      otherAppsHdr: 'अन्य ऐप्स भी देखें — पूर्ण ऑफ़लाइन, शून्य ट्रैकिंग, शून्य विज्ञापन',
       checkUpdates: 'अपडेट जाँचें',
       language: 'भाषा',
       searchPh: 'टेक्स्ट / लेबल खोजें…',
@@ -74,6 +78,10 @@
       drawerOpen: 'Open New DWG / DXF',
       drawerInfo: 'Drawing Info',
       drawerRotate: 'Rotate Map (360°)',
+      aboutApp: 'About App',
+      aboutDesc: 'Lightweight 60 FPS offline AutoCAD .dwg & .dxf viewer with layers, OSNAP measure, text search, 360° rotation, and Dark/Paper themes.',
+      aboutTrust: 'Full Offline • Zero Telemetry Tracking • Zero Ads',
+      otherAppsHdr: 'Check out other apps — Full Offline, Zero Telemetry Tracking, Zero Ads',
       checkUpdates: 'Check for Updates',
       language: 'Language',
       searchPh: 'Search text / labels…',
@@ -190,6 +198,11 @@
     $('mDrawerInfoLbl').textContent = t('drawerInfo');
     $('mDrawerRotLbl').textContent = t('drawerRotate');
     $('mDrawerSecTitle').textContent = t('recentTitle');
+    $('mAboutLbl').textContent = t('aboutApp');
+    $('mAboutDesc').textContent = t('aboutDesc');
+    $('mAboutTrust').textContent = t('aboutTrust');
+    $('mOtherAppsHdr').textContent = t('otherAppsHdr');
+    $('mAboutClose').textContent = t('close');
     $('mUpdateLbl').textContent = t('checkUpdates');
     $('mLangLabel').textContent = t('language');
     $('mSearchInput').placeholder = t('searchPh');
@@ -884,6 +897,57 @@
     if (ev.target === $('mInfoSheet')) $('mInfoSheet').classList.add('hidden');
   });
 
+  // About App & Other Offline Apps Modal
+  const OTHER_APPS = [
+    {
+      name: 'FastPlanPDF',
+      url: 'https://github.com/Aurobindoji/FastPlanPDF/releases/latest',
+      hi: 'बड़े इंजीनियरिंग प्लान और सैकड़ों पेजों की PDF के लिए 60 FPS वेक्टर व HD रास्टर व्यूअर।',
+      en: '60 FPS CAD vector & HD raster PDF viewer for large engineering plans and multi-page documents.'
+    },
+    {
+      name: 'GPS Photo Stamp',
+      url: 'https://github.com/Aurobindoji/gps-photo-stamp/releases/latest',
+      hi: 'लाइव GPS कैमरा और गैलरी फ़ोटो पर लोकेशन, कोऑर्डिनेट, समय, मौसम व EXIF स्टैम्प लगाने का ऐप।',
+      en: 'Live GPS camera & gallery stamper with editable location, coordinates, timestamp, weather & EXIF.'
+    },
+    {
+      name: 'FileSetu',
+      url: 'https://github.com/Aurobindoji/FileSetu/releases/latest',
+      hi: 'बिना इंटरनेट Wi-Fi/हॉटस्पॉट/USB से PC ↔ Android तेज़ फ़ाइल ट्रांसफ़र (केवल PC ब्राउज़र से) व MB रजिस्टर।',
+      en: 'Offline PC ↔ Android file transfer over Wi-Fi/Hotspot/USB using only a PC browser, plus MB Register.'
+    }
+  ];
+
+  function openAboutModal() {
+    closeDrawer();
+    $('mAboutDesc').textContent = t('aboutDesc');
+    $('mAboutTrust').textContent = t('aboutTrust');
+    $('mOtherAppsHdr').textContent = t('otherAppsHdr');
+    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.6';
+    $('mAboutVer').textContent = ver;
+    const list = $('mOtherAppsList');
+    list.innerHTML = '';
+    for (const app of OTHER_APPS) {
+      const item = document.createElement('div');
+      item.className = 'm-other-item';
+      item.innerHTML = `<div class="m-other-body"><div class="m-other-name"></div><div class="m-other-desc"></div></div><span class="m-other-arrow">↗</span>`;
+      item.querySelector('.m-other-name').textContent = app.name;
+      item.querySelector('.m-other-desc').textContent = lang === 'hi' ? app.hi : app.en;
+      item.addEventListener('click', () => {
+        if (bridge && typeof bridge.openExternalUrl === 'function') bridge.openExternalUrl(app.url);
+        else window.open(app.url, '_blank');
+      });
+      list.appendChild(item);
+    }
+    $('mAboutSheet').classList.remove('hidden');
+  }
+  $('mBtnAbout').addEventListener('click', openAboutModal);
+  $('mAboutClose').addEventListener('click', () => $('mAboutSheet').classList.add('hidden'));
+  $('mAboutSheet').addEventListener('click', (ev) => {
+    if (ev.target === $('mAboutSheet')) $('mAboutSheet').classList.add('hidden');
+  });
+
   // Check for Updates
   $('mBtnUpdate').addEventListener('click', () => {
     closeDrawer();
@@ -1136,6 +1200,7 @@
   // Android Hardware Back Button Stack
   // =========================================================================
   window.__fpDwgHandleAndroidBack = function () {
+    if (!$('mAboutSheet').classList.contains('hidden')) { $('mAboutSheet').classList.add('hidden'); return 'handled'; }
     if (!$('mUpdateSheet').classList.contains('hidden')) { $('mUpdateSheet').classList.add('hidden'); return 'handled'; }
     if (!$('mInfoSheet').classList.contains('hidden')) { $('mInfoSheet').classList.add('hidden'); return 'handled'; }
     if (!$('mLayersSheet').classList.contains('hidden')) { closeLayersSheet(); return 'handled'; }

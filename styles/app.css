@@ -1246,3 +1246,65 @@ html, body {
   cursor: pointer;
   margin: 0;
 }
+
+/* About App & Other Offline Apps Modal */
+.m-about-card {
+  max-width: 370px;
+  max-height: 84vh;
+  overflow-y: auto;
+}
+.m-about-hdr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.m-about-ver {
+  font-size: 11.5px;
+  color: var(--accent);
+  font-weight: 700;
+}
+.m-about-desc {
+  font-size: 13px;
+  color: #cbd5e1;
+  line-height: 1.48;
+  margin-bottom: 10px;
+}
+.m-trust-pill {
+  font-size: 11px;
+  font-weight: 800;
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  border-radius: 9px;
+  padding: 6px 10px;
+  text-align: center;
+  margin-bottom: 12px;
+}
+.m-other-hdr {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #7dd3fc;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+.m-other-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.m-other-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: rgba(20, 31, 49, 0.85);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.m-other-item:active { border-color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+.m-other-body { flex: 1; min-width: 0; }
+.m-other-name { font-size: 13px; font-weight: 800; color: #f8fafc; }
+.m-other-desc { font-size: 11.5px; color: #94a3b8; line-height: 1.35; margin-top: 2px; }
+.m-other-arrow { font-size: 14px; font-weight: 800; color: var(--accent); flex-shrink: 0; }

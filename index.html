@@ -68,7 +68,7 @@
     <div class="m-splash-spacer"></div>
     <div class="m-splash-foot">
       <div class="m-splash-bar"><span></span></div>
-      <div class="m-splash-ver">v1.0.5</div>
+      <div class="m-splash-ver">v1.0.6</div>
     </div>
   </div>
 
@@ -250,10 +250,14 @@
     <div id="mDrawerRecents" class="m-drawer-list"></div>
 
     <div class="m-drawer-foot">
+      <button id="mBtnAbout" class="m-update-btn" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        <span id="mAboutLbl">ऐप के बारे में</span>
+      </button>
       <button id="mBtnUpdate" class="m-update-btn" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
         <span id="mUpdateLbl">अपडेट जाँचें</span>
-        <span id="mUpdateVer" class="m-update-ver">v1.0.5</span>
+        <span id="mUpdateVer" class="m-update-ver">v1.0.6</span>
       </button>
       <div class="m-lang-row">
         <span id="mLangLabel" class="m-lang-lbl">भाषा</span>
@@ -320,6 +324,26 @@
       <div class="m-modal-actions">
         <button id="mUpdClose" class="m-btn-ghost" type="button">बंद करें</button>
         <button id="mUpdDownload" class="m-btn-primary hidden" type="button">डाउनलोड APK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 11. About App & Other Offline Apps Modal -->
+  <div id="mAboutSheet" class="m-modal-backdrop hidden">
+    <div class="m-modal-card m-about-card">
+      <div class="m-about-hdr">
+        <span class="logo-dwg">DWG</span>
+        <div>
+          <h3 id="mAboutTitle" style="margin:0">FastPlanDWG</h3>
+          <div id="mAboutVer" class="m-about-ver">v1.0.6</div>
+        </div>
+      </div>
+      <div id="mAboutDesc" class="m-about-desc"></div>
+      <div id="mAboutTrust" class="m-trust-pill">100% ऑफ़लाइन • शून्य ट्रैकिंग • शून्य विज्ञापन</div>
+      <div id="mOtherAppsHdr" class="m-other-hdr">अन्य ऐप्स भी देखें</div>
+      <div id="mOtherAppsList" class="m-other-list"></div>
+      <div class="m-modal-actions" style="margin-top:12px">
+        <button id="mAboutClose" class="m-btn-primary" type="button">बंद करें</button>
       </div>
     </div>
   </div>
