@@ -83,7 +83,8 @@ async function main() {
     assert.strictEqual(scene.meta.unitLabel, 'm');
     assert.strictEqual(scene.layouts.length, 2, 'Expected Model + Layout1');
     const model = scene.layouts[0];
-    assert.ok(model.segCount > 40, `Expected >40 tessellated segments, got ${model.segCount}`);
+    assert.ok(model.segCount > 25, `Expected >25 tessellated segments, got ${model.segCount}`);
+    assert.ok(model.circCount >= 1, `Expected >=1 native circle, got ${model.circCount}`);
     assert.strictEqual(model.fills.length, 1, 'Expected 1 SOLID fill');
     assert.strictEqual(model.texts.length, 2, 'Expected 2 texts');
     assert.strictEqual(model.texts[1].text, 'OHT-1\n900 KL');
@@ -124,7 +125,7 @@ async function main() {
 
     assert.ok(db && Array.isArray(db.entities) && db.entities.length >= 2, 'LibreDWG convert() should return entities');
     const scene = CadGeometry.buildSceneSet(db, { fileName: 'wasm_test.dwg', format: 'DWG' });
-    assert.ok(scene.layouts[0].segCount >= 20, `Expected tessellated LINE+CIRCLE segs, got ${scene.layouts[0].segCount}`);
+    assert.ok(scene.layouts[0].segCount >= 1 && scene.layouts[0].circCount >= 1, `Expected LINE segs + native CIRCLE, got segs=${scene.layouts[0].segCount}, circs=${scene.layouts[0].circCount}`);
   });
 
   // Test 4: Staged Android www/ Assets & Zero Missing DOM IDs Guard

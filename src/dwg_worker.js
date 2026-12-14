@@ -25,6 +25,10 @@ function collectTransferables(scene) {
     if (lo.segColor && lo.segColor.buffer) list.push(lo.segColor.buffer);
     if (lo.segDash && lo.segDash.buffer) list.push(lo.segDash.buffer);
     if (lo.segWidth && lo.segWidth.buffer) list.push(lo.segWidth.buffer);
+    if (lo.circCoords && lo.circCoords.buffer) list.push(lo.circCoords.buffer);
+    if (lo.circLayer && lo.circLayer.buffer) list.push(lo.circLayer.buffer);
+    if (lo.circColor && lo.circColor.buffer) list.push(lo.circColor.buffer);
+    if (lo.circDash && lo.circDash.buffer) list.push(lo.circDash.buffer);
     if (lo.snapCoords && lo.snapCoords.buffer) list.push(lo.snapCoords.buffer);
     if (lo.snapKind && lo.snapKind.buffer) list.push(lo.snapKind.buffer);
     if (lo.snapLayer && lo.snapLayer.buffer) list.push(lo.snapLayer.buffer);

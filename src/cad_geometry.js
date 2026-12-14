@@ -67,6 +67,14 @@
       this.data[i + 1] = b;
       this.len = i + 2;
     }
+    push3(a, b, c) {
+      this.ensure(3);
+      const i = this.len;
+      this.data[i] = a;
+      this.data[i + 1] = b;
+      this.data[i + 2] = c;
+      this.len = i + 3;
+    }
     push4(a, b, c, d) {
       this.ensure(4);
       const i = this.len;
@@ -314,21 +322,26 @@
 
     // Build one Layout Scene from an entity array
     function buildLayoutScene(layoutName, entityList, isModelSpace, modelEntitiesForViewports) {
-      const segs = new NumBuf(8192);
-      const segLayer = new IntBuf(Uint16Array, 2048);
-      const segColor = new IntBuf(Uint16Array, 2048);
-      const segDash = new IntBuf(Uint8Array, 2048);
-      const segWidth = new IntBuf(Float32Array, 2048);
+      const segs = new NumBuf(16384);
+      const segLayer = new IntBuf(Uint16Array, 4096);
+      const segColor = new IntBuf(Uint16Array, 4096);
+      const segDash = new IntBuf(Uint8Array, 4096);
+      const segWidth = new IntBuf(Float32Array, 4096);
+      const circCoords = new NumBuf(4096);
+      const circLayer = new IntBuf(Uint16Array, 1024);
+      const circColor = new IntBuf(Uint16Array, 1024);
+      const circDash = new IntBuf(Uint8Array, 1024);
       const fills = [];
       const texts = [];
-      const snapCoords = new NumBuf(4096);
-      const snapKind = new IntBuf(Uint8Array, 2048);
-      const snapLayer = new IntBuf(Uint16Array, 2048);
+      const snapCoords = new NumBuf(8192);
+      const snapKind = new IntBuf(Uint8Array, 4096);
+      const snapLayer = new IntBuf(Uint16Array, 4096);
 
       // Track counts only for Model Space (or current layout if no model entities)
       const countLayers = isModelSpace;
-      const MAX_SEGS = 450000;
-      const MAX_SNAPS = 180000;
+      const MAX_SEGS = 2500000;
+      const MAX_CIRCLES = 500000;
+      const MAX_SNAPS = 400000;
       let totalEntities = 0;
 
       function pushSeg(x1, y1, x2, y2, layerIdx, colorIdx, dash, width, addSnap) {
@@ -445,7 +458,9 @@
         } else if (type === 'LWPOLYLINE' || type === 'POLYLINE2D' || type === 'POLYLINE3D') {
           const verts = ent.vertices;
           if (!verts || verts.length < 2) return;
-          const closed = !!(Number(ent.flag) & 1);
+          // DXF uses bit 1 (0x01) for closed; LibreDWG binary LWPOLYLINE uses bit 512 (0x200)!
+          const flagNum = Number(ent.flag) || 0;
+          const closed = !!(flagNum & 1) || (type === 'LWPOLYLINE' && !!(flagNum & 512));
           const flat = [];
           const v0x = mirrorOCS ? -(verts[0].x || 0) : (verts[0].x || 0);
           const v0y = verts[0].y || 0;
@@ -469,8 +484,31 @@
           pushPolylinePts(flat, mat, false, layerIdx, colorIdx, dash, w, flat.length > 60);
         } else if (type === 'CIRCLE') {
           const c = ent.center;
-          if (!c) return;
-          pushArc(c.x || 0, c.y || 0, Number(ent.radius) || 0, 0, Math.PI * 2, mat, layerIdx, colorIdx, dash, mirrorOCS, true);
+          const r = Number(ent.radius) || 0;
+          if (!c || !Number.isFinite(r) || r <= 1e-9) return;
+          const sx = Math.hypot(mat[0], mat[1]);
+          const sy = Math.hypot(mat[2], mat[3]);
+          // Native fast circle storage when scale is uniform (avoids exploding 25k circles into 1.2M segments!)
+          if (Math.abs(sx - sy) <= Math.max(sx, sy) * 0.01 && circLayer.len < MAX_CIRCLES) {
+            const lx = mirrorOCS ? -(c.x || 0) : (c.x || 0);
+            const ly = c.y || 0;
+            const tcx = txX(mat, lx, ly);
+            const tcy = txY(mat, lx, ly);
+            const tr = r * ((sx + sy) * 0.5 || 1);
+            if (Number.isFinite(tcx) && Number.isFinite(tcy) && Number.isFinite(tr) && tr > 1e-9) {
+              circCoords.push3(tcx, tcy, tr);
+              circLayer.push(layerIdx);
+              circColor.push(colorIdx);
+              circDash.push(dash);
+              if (snapKind.len + 1 < MAX_SNAPS) {
+                snapCoords.push2(tcx, tcy);
+                snapKind.push(2);
+                snapLayer.push(layerIdx);
+              }
+            }
+          } else {
+            pushArc(c.x || 0, c.y || 0, r, 0, Math.PI * 2, mat, layerIdx, colorIdx, dash, mirrorOCS, true);
+          }
         } else if (type === 'ARC') {
           const c = ent.center;
           if (!c) return;
@@ -724,6 +762,8 @@
 
       const segCoords = segs.toTyped();
       const segCount = segLayer.len;
+      const circCoordsTyped = circCoords.toTyped();
+      const circCount = circLayer.len;
 
       // Compute both exact full bounds and outlier-resistant view bounds (P1..P99)
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -738,6 +778,14 @@
         if (y1 < minY) minY = y1; if (y1 > maxY) maxY = y1;
         if (y2 < minY) minY = y2; if (y2 > maxY) maxY = y2;
         if (i % sampleStep === 0) { xs.push(x1, x2); ys.push(y1, y2); }
+      }
+      const circStep = Math.max(1, Math.floor(circCount / 2000));
+      for (let i = 0; i < circCount; i++) {
+        const j = i * 3;
+        const cx = circCoordsTyped[j], cy = circCoordsTyped[j + 1], r = circCoordsTyped[j + 2];
+        if (cx - r < minX) minX = cx - r; if (cx + r > maxX) maxX = cx + r;
+        if (cy - r < minY) minY = cy - r; if (cy + r > maxY) maxY = cy + r;
+        if (i % circStep === 0) { xs.push(cx); ys.push(cy); }
       }
       for (const f of fills) {
         for (let i = 0; i < f.pts.length; i += 2) {
@@ -782,6 +830,11 @@
         segColor: segColor.toTyped(),
         segDash: segDash.toTyped(),
         segWidth: segWidth.toTyped(),
+        circCount,
+        circCoords: circCoordsTyped,
+        circLayer: circLayer.toTyped(),
+        circColor: circColor.toTyped(),
+        circDash: circDash.toTyped(),
         fills,
         texts,
         snapCoords: snapCoords.toTyped(),
@@ -895,6 +948,44 @@
       }
     }
 
+    const circBuckets = new Array(N * N);
+    const largeCircs = [];
+    const cc = layout.circCoords;
+    const circCount = layout.circCount || 0;
+    for (let i = 0; i < circCount; i++) {
+      const j = i * 3;
+      const cx = cc[j], cy = cc[j + 1], r = cc[j + 2];
+      const c0 = Math.max(0, Math.min(N - 1, Math.floor((cx - r - minX) * invX)));
+      const c1 = Math.max(0, Math.min(N - 1, Math.floor((cx + r - minX) * invX)));
+      const r0 = Math.max(0, Math.min(N - 1, Math.floor((cy - r - minY) * invY)));
+      const r1 = Math.max(0, Math.min(N - 1, Math.floor((cy + r - minY) * invY)));
+      if ((c1 - c0 + 1) * (r1 - r0 + 1) > 256) {
+        largeCircs.push(i);
+        continue;
+      }
+      for (let rr = r0; rr <= r1; rr++) {
+        const rowOff = rr * N;
+        for (let cc2 = c0; cc2 <= c1; cc2++) {
+          const cell = rowOff + cc2;
+          let arr = circBuckets[cell];
+          if (!arr) circBuckets[cell] = arr = [];
+          arr.push(i);
+        }
+      }
+    }
+
+    const textBuckets = new Array(N * N);
+    const texts = layout.texts || [];
+    for (let i = 0; i < texts.length; i++) {
+      const tx = texts[i];
+      const c = Math.max(0, Math.min(N - 1, Math.floor((tx.x - minX) * invX)));
+      const r = Math.max(0, Math.min(N - 1, Math.floor((tx.y - minY) * invY)));
+      const cell = r * N + c;
+      let arr = textBuckets[cell];
+      if (!arr) textBuckets[cell] = arr = [];
+      arr.push(i);
+    }
+
     const snapBuckets = new Array(N * N);
     const sc = layout.snapCoords;
     const snapCount = layout.snapKind.length;
@@ -908,7 +999,11 @@
       arr.push(i);
     }
 
-    layout.grid = { N, minX, minY, invX, invY, segBuckets, snapBuckets, largeSegs: layout._largeSegs || [] };
+    layout.grid = {
+      N, minX, minY, invX, invY,
+      segBuckets, circBuckets, largeCircs, textBuckets, snapBuckets,
+      largeSegs: layout._largeSegs || []
+    };
     return layout.grid;
   }
 

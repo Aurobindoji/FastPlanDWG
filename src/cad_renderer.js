@@ -62,8 +62,9 @@
         unitOverride: 'auto' // 'auto' | 'm' | 'mm' | 'cm' | 'ft' | 'in'
       };
 
-      // Deduplication stamp array for spatial grid queries
+      // Deduplication stamp arrays for spatial grid queries
       this._segStamp = new Uint32Array(0);
+      this._circStamp = new Uint32Array(0);
       this._curStamp = 1;
     }
 
@@ -111,6 +112,10 @@
       }
       if (this._segStamp.length < this.layout.segCount) {
         this._segStamp = new Uint32Array(this.layout.segCount + 16);
+        this._curStamp = 1;
+      }
+      if (this._circStamp.length < (this.layout.circCount || 0)) {
+        this._circStamp = new Uint32Array((this.layout.circCount || 0) + 16);
         this._curStamp = 1;
       }
       this.backingDirty = true;
@@ -314,6 +319,7 @@
 
       this._drawFills(ctx, b.minX, b.minY, b.maxX, b.maxY, scale, ox, oy);
       this._drawAllSegmentsBatched(ctx, scale, ox, oy);
+      this._drawAllCirclesBatched(ctx, scale, ox, oy);
       this._drawTexts(ctx, b.minX, b.minY, b.maxX, b.maxY, scale, ox, oy, 1200);
       this.backingDirty = false;
     }
@@ -410,6 +416,124 @@
         ctx.stroke();
       }
       ctx.setLineDash([]);
+    }
+
+    _drawAllCirclesBatched(ctx, zoom, ox, oy) {
+      const lo = this.layout;
+      const count = lo.circCount || 0;
+      if (!count) return;
+      const cc = lo.circCoords;
+      const cl = lo.circLayer;
+      const ccol = lo.circColor;
+      const vis = this.layerVis;
+      const cols = this.themeColors;
+
+      const byColor = new Map();
+      for (let i = 0; i < count; i++) {
+        if (!vis[cl[i]]) continue;
+        const ci = ccol[i];
+        let arr = byColor.get(ci);
+        if (!arr) { arr = []; byColor.set(ci, arr); }
+        arr.push(i);
+      }
+
+      ctx.lineWidth = 1.05;
+      ctx.setLineDash([]);
+      for (const [ci, arr] of byColor.entries()) {
+        const col = cols[ci] || '#ffffff';
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        let hasArcs = false;
+        for (let k = 0; k < arr.length; k++) {
+          const j = arr[k] * 3;
+          const rPx = cc[j + 2] * zoom;
+          const sx = cc[j] * zoom + ox;
+          const sy = oy - cc[j + 1] * zoom;
+          if (rPx < 1.1) {
+            ctx.fillRect(sx - 0.7, sy - 0.7, 1.4, 1.4);
+          } else {
+            ctx.moveTo(sx + rPx, sy);
+            ctx.arc(sx, sy, rPx, 0, Math.PI * 2);
+            hasArcs = true;
+          }
+        }
+        if (hasArcs) ctx.stroke();
+      }
+    }
+
+    _drawViewportCircles(ctx, vMinX, vMinY, vMaxX, vMaxY, zoom, ox, oy) {
+      const lo = this.layout;
+      const g = lo.grid;
+      const count = lo.circCount || 0;
+      if (!g || !count || !g.circBuckets) return;
+
+      const c0 = Math.max(0, Math.floor((vMinX - g.minX) * g.invX));
+      const c1 = Math.min(g.N - 1, Math.floor((vMaxX - g.minX) * g.invX));
+      const r0 = Math.max(0, Math.floor((vMinY - g.minY) * g.invY));
+      const r1 = Math.min(g.N - 1, Math.floor((vMaxY - g.minY) * g.invY));
+
+      this._curStamp++;
+      if (this._curStamp >= 0xfffffffe) {
+        this._segStamp.fill(0);
+        this._circStamp.fill(0);
+        this._curStamp = 1;
+      }
+      const stamp = this._curStamp;
+      const stamps = this._circStamp;
+      const cc = lo.circCoords;
+      const cl = lo.circLayer;
+      const ccol = lo.circColor;
+      const vis = this.layerVis;
+      const cols = this.themeColors;
+
+      const byColor = new Map();
+      const visit = (i) => {
+        if (stamps[i] === stamp) return;
+        stamps[i] = stamp;
+        if (!vis[cl[i]]) return;
+        const j = i * 3;
+        const cx = cc[j], cy = cc[j + 1], r = cc[j + 2];
+        if (cx + r < vMinX || cx - r > vMaxX || cy + r < vMinY || cy - r > vMaxY) return;
+        const ci = ccol[i];
+        let arr = byColor.get(ci);
+        if (!arr) { arr = []; byColor.set(ci, arr); }
+        arr.push(i);
+      };
+
+      for (let i = 0; i < g.largeCircs.length; i++) visit(g.largeCircs[i]);
+      for (let r = r0; r <= r1; r++) {
+        const rowOff = r * g.N;
+        for (let c = c0; c <= c1; c++) {
+          const arr = g.circBuckets[rowOff + c];
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) visit(arr[k]);
+        }
+      }
+
+      ctx.lineWidth = 1.15;
+      ctx.setLineDash([]);
+      for (const [ci, arr] of byColor.entries()) {
+        const col = cols[ci] || '#ffffff';
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        let hasArcs = false;
+        for (let k = 0; k < arr.length; k++) {
+          const j = arr[k] * 3;
+          const rPx = cc[j + 2] * zoom;
+          const sx = cc[j] * zoom + ox;
+          const sy = oy - cc[j + 1] * zoom;
+          if (rPx < 1.15) {
+            ctx.fillRect(sx - 0.85, sy - 0.85, 1.7, 1.7);
+          } else {
+            ctx.moveTo(sx + rPx, sy);
+            ctx.arc(sx, sy, rPx, 0, Math.PI * 2);
+            hasArcs = true;
+          }
+        }
+        if (hasArcs) ctx.stroke();
+      }
     }
 
     _drawViewportSegments(ctx, vMinX, vMinY, vMaxX, vMaxY, zoom, ox, oy) {
@@ -512,14 +636,13 @@
       let drawn = 0;
       const limit = maxBudget || 2400;
 
-      for (let i = 0; i < texts.length; i++) {
-        const t = texts[i];
-        if (!vis[t.layerIdx]) continue;
+      const drawOne = (t) => {
+        if (!vis[t.layerIdx]) return;
         const pxH = t.h * zoom;
-        if (pxH < 3.2) continue; // Skip illegible microscopic text when zoomed far out
+        if (pxH < 3.2) return; // Skip illegible microscopic text when zoomed far out
         const pad = t.h * Math.max(4, t.text.length * 0.7);
-        if (t.x + pad < vMinX || t.x - pad > vMaxX || t.y + pad < vMinY || t.y - pad > vMaxY) continue;
-        if (++drawn > limit) break;
+        if (t.x + pad < vMinX || t.x - pad > vMaxX || t.y + pad < vMinY || t.y - pad > vMaxY) return;
+        if (++drawn > limit) return;
 
         const sx = t.x * zoom + ox;
         const sy = oy - t.y * zoom;
@@ -527,7 +650,7 @@
 
         ctx.save();
         ctx.translate(sx, sy);
-        if (t.rot) ctx.rotate(-t.rot); // Canvas Y-down -> negate CAD CCW rotation
+        if (t.rot) ctx.rotate(-t.rot);
         ctx.font = `${fontPx.toFixed(1)}px "Segoe UI", Roboto, Arial, sans-serif`;
         ctx.fillStyle = cols[t.colorIdx] || '#ffffff';
         ctx.textAlign = t.halign === 1 || t.halign === 4 ? 'center' : (t.halign === 2 ? 'right' : 'left');
@@ -543,6 +666,29 @@
           ctx.fillText(t.text, 0, 0);
         }
         ctx.restore();
+      };
+
+      const g = this.layout.grid;
+      if (g && g.textBuckets && texts.length > 2000) {
+        const margin = Math.max((vMaxX - vMinX) * 0.08, (vMaxY - vMinY) * 0.08);
+        const c0 = Math.max(0, Math.floor((vMinX - margin - g.minX) * g.invX));
+        const c1 = Math.min(g.N - 1, Math.floor((vMaxX + margin - g.minX) * g.invX));
+        const r0 = Math.max(0, Math.floor((vMinY - margin - g.minY) * g.invY));
+        const r1 = Math.min(g.N - 1, Math.floor((vMaxY + margin - g.minY) * g.invY));
+        for (let r = r0; r <= r1 && drawn <= limit; r++) {
+          const rowOff = r * g.N;
+          for (let c = c0; c <= c1 && drawn <= limit; c++) {
+            const arr = g.textBuckets[rowOff + c];
+            if (!arr) continue;
+            for (let k = 0; k < arr.length && drawn <= limit; k++) {
+              drawOne(texts[arr[k]]);
+            }
+          }
+        }
+      } else {
+        for (let i = 0; i < texts.length && drawn <= limit; i++) {
+          drawOne(texts[i]);
+        }
       }
     }
 
@@ -731,7 +877,7 @@
 
       // Subtle CAD origin grid crosshair when zoomed in
       const b = this.backingBounds;
-      if (this.isInteracting && b && this.layout.segCount > 3500) {
+      if (this.isInteracting && b && (this.layout.segCount + (this.layout.circCount || 0)) > 3500) {
         // 120 FPS instant blit from offscreen backing cache during pinch/pan!
         const x0 = (b.minX - this.camX) * this.zoom + this.viewW * 0.5 - 8 * (this.zoom / this.backingScale);
         const y0 = this.viewH * 0.5 - (b.maxY - this.camY) * this.zoom - 8 * (this.zoom / this.backingScale);
@@ -751,6 +897,7 @@
 
         this._drawFills(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy);
         this._drawViewportSegments(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy);
+        this._drawViewportCircles(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy);
         this._drawTexts(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy, 2600);
       }
 
