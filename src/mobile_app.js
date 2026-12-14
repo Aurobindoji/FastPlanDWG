@@ -17,6 +17,7 @@
       noRecents: 'अभी कोई हाल की DWG / DXF फ़ाइल नहीं है।\nनई ड्रॉइंग खोलने के लिए ऊपर "फ़ाइल चुनें" या नीचे + बटन दबाएँ।',
       drawerOpen: 'नई DWG / DXF खोलें',
       drawerInfo: 'ड्रॉइंग जानकारी',
+      drawerRotate: 'नक्शा घुमाएँ (360°)',
       checkUpdates: 'अपडेट जाँचें',
       language: 'भाषा',
       searchPh: 'टेक्स्ट / लेबल खोजें…',
@@ -72,6 +73,7 @@
       noRecents: 'No recent DWG or DXF files yet.\nTap "Pick File" above or the + button to open a drawing.',
       drawerOpen: 'Open New DWG / DXF',
       drawerInfo: 'Drawing Info',
+      drawerRotate: 'Rotate Map (360°)',
       checkUpdates: 'Check for Updates',
       language: 'Language',
       searchPh: 'Search text / labels…',
@@ -186,6 +188,7 @@
     $('mHomeSecTitle').textContent = t('recentTitle');
     $('mDrawerOpenLbl').textContent = t('drawerOpen');
     $('mDrawerInfoLbl').textContent = t('drawerInfo');
+    $('mDrawerRotLbl').textContent = t('drawerRotate');
     $('mDrawerSecTitle').textContent = t('recentTitle');
     $('mUpdateLbl').textContent = t('checkUpdates');
     $('mLangLabel').textContent = t('language');
@@ -250,6 +253,7 @@
     $('mTopBar').classList.remove('hidden');
     $('mBottomDock').classList.remove('hidden');
     $('mBtnDrawerInfo').classList.remove('hidden');
+    $('mDrawerRotateCard').classList.remove('hidden');
     setChromeHidden(false);
   }
 
@@ -284,6 +288,7 @@
 
       renderer.resize(window.innerWidth, window.innerHeight);
       renderer.setScene(scene);
+      syncRotationUI();
       updateLayersBadge();
       updateLayoutButton();
       refreshRecentsUI();
@@ -757,7 +762,50 @@
   });
 
   $('mToolFit').addEventListener('click', () => {
-    renderer.fitView();
+    renderer.fitView(false);
+    syncRotationUI();
+  });
+
+  // =========================================================================
+  // 360° Map Rotation UI (Floating North Compass Pill + Drawer Controls)
+  // =========================================================================
+  function syncRotationUI() {
+    const deg = Math.round(renderer.getRotationDeg()) % 360;
+    $('mRotVal').textContent = `${deg}°`;
+    $('mRotSlider').value = String(deg);
+    $('mCompassDeg').textContent = `${deg}°`;
+    $('mCompassNeedle').style.transform = `rotate(${deg}deg)`;
+    const showCompass = hasOpenedDoc && deg !== 0;
+    $('mCompassPill').classList.toggle('hidden', !showCompass);
+  }
+
+  $('mCompassPill').addEventListener('click', () => {
+    renderer.setRotationDeg(0, false);
+    syncRotationUI();
+  });
+  $('mBtnRotL90').addEventListener('click', () => {
+    renderer.rotateByDeg(-90);
+    syncRotationUI();
+  });
+  $('mBtnRotR90').addEventListener('click', () => {
+    renderer.rotateByDeg(90);
+    syncRotationUI();
+  });
+  $('mBtnRot180').addEventListener('click', () => {
+    renderer.rotateByDeg(180);
+    syncRotationUI();
+  });
+  $('mBtnRotReset').addEventListener('click', () => {
+    renderer.setRotationDeg(0, false);
+    syncRotationUI();
+  });
+  $('mRotSlider').addEventListener('input', (ev) => {
+    renderer.setRotationDeg(Number(ev.target.value) || 0, true);
+    syncRotationUI();
+  });
+  $('mRotSlider').addEventListener('change', (ev) => {
+    renderer.setRotationDeg(Number(ev.target.value) || 0, false);
+    syncRotationUI();
   });
 
   // =========================================================================
@@ -946,15 +994,25 @@
         renderer.requestDraw();
       }
     } else if (pointers.size === 2) {
-      // Lock exact world pinpoint directly between both fingers at pinch start!
+      // Lock exact world pinpoint, distance & twist angle between both fingers!
       hadPinchInGesture = true;
       tapStart = null;
       panAnchor = null;
       const pts = Array.from(pointers.values());
       const dist0 = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const mid0 = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+      const ang0 = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
       const wMid = renderer.screenToWorld(mid0.x, mid0.y);
-      pinchAnchor = { wx: wMid.x, wy: wMid.y, dist0, zoom0: renderer.zoom };
+      pinchAnchor = {
+        wx: wMid.x,
+        wy: wMid.y,
+        dist0,
+        zoom0: renderer.zoom,
+        ang0,
+        camAngle0: renderer.camAngle,
+        rotUnlocked: false,
+        rotOffset: 0
+      };
     }
   });
 
@@ -975,8 +1033,25 @@
       const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const mid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
       const targetZoom = pinchAnchor.zoom0 * (dist / pinchAnchor.dist0);
-      // Mathematically keeps the exact pinpoint (wx, wy) glued between both fingertips (fromTouch=true -> zero mid-gesture stutter!)
-      renderer.setCameraPinned(pinchAnchor.wx, pinchAnchor.wy, mid.x, mid.y, targetZoom, true);
+
+      // Simultaneous 2-finger 360° twist rotation (7° deadzone prevents wobble during pure pinch-zoom!)
+      let dAng = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) - pinchAnchor.ang0;
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+
+      let targetAngle = pinchAnchor.camAngle0;
+      const THRESH = 7 * Math.PI / 180;
+      if (!pinchAnchor.rotUnlocked && Math.abs(dAng) > THRESH) {
+        pinchAnchor.rotUnlocked = true;
+        pinchAnchor.rotOffset = dAng > 0 ? THRESH : -THRESH;
+      }
+      if (pinchAnchor.rotUnlocked) {
+        targetAngle = pinchAnchor.camAngle0 + (dAng - pinchAnchor.rotOffset);
+      }
+
+      // Mathematically keeps the exact pinpoint (wx, wy) glued between both fingertips while zooming + rotating!
+      renderer.setCameraPinned(pinchAnchor.wx, pinchAnchor.wy, mid.x, mid.y, targetZoom, true, targetAngle);
+      if (pinchAnchor.rotUnlocked) syncRotationUI();
     } else if (pointers.size === 1 && !hadPinchInGesture) {
       if (tapStart && !tapStart.moved) {
         // 10px touch deadzone prevents accidental movement or blur on normal taps!
@@ -1002,6 +1077,14 @@
 
     if (pointers.size === 0) {
       const wasTap = !hadPinchInGesture && tapStart && !tapStart.moved && (performance.now() - tapStart.time < 320);
+      if (hadPinchInGesture) {
+        // Gentle magnetic snap back to 0° North if twisted within ±4°
+        const deg = renderer.getRotationDeg();
+        if (deg < 4 || deg > 356) {
+          renderer.camAngle = 0;
+        }
+        syncRotationUI();
+      }
       hadPinchInGesture = false;
       panAnchor = null;
       tapStart = null;

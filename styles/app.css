@@ -1167,3 +1167,82 @@ html, body {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* Floating North Compass Reset Pill (360° Rotation Indicator) */
+.m-compass-pill {
+  position: fixed;
+  top: 66px;
+  right: 12px;
+  z-index: 112;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 11px 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(11, 18, 30, 0.9);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #e0f2fe;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  cursor: pointer;
+}
+.m-compass-pill svg {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.06s linear;
+}
+.m-compass-pill:active { transform: scale(0.94); }
+
+/* Drawer 360° Rotate Control Card */
+.m-rot-card {
+  margin-top: 2px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: rgba(20, 31, 49, 0.85);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.m-rot-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.m-rot-lbl {
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+.m-rot-val {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+}
+.m-rot-btns {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.m-rot-btn {
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.m-rot-btn:active { background: rgba(56, 189, 248, 0.24); border-color: var(--accent); }
+.m-rot-btn.reset { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); }
+.m-rot-slider {
+  width: 100%;
+  accent-color: #38bdf8;
+  cursor: pointer;
+  margin: 0;
+}

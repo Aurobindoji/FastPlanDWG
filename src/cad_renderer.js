@@ -22,10 +22,10 @@
       this.layoutIdx = 0;
       this.layout = null;
 
-      // Camera: screenX = (worldX - camX) * zoom + viewW/2
-      //         screenY = viewH/2 - (worldY - camY) * zoom   (CAD Y-up!)
+      // Camera: worldToScreen rotates around (viewW/2, viewH/2) by camAngle (CW radians)
       this.camX = 0;
       this.camY = 0;
+      this.camAngle = 0;
       this.zoom = 1;
       this.minZoom = 1e-6;
       this.maxZoom = 1e6;
@@ -99,6 +99,7 @@
       }
       this.rebuildThemeColors();
       this.searchHighlight = null;
+      this.camAngle = 0;
       this.clearMeasure();
       this.setLayout(0);
     }
@@ -141,52 +142,105 @@
       this.requestDraw();
     }
 
-    fitView() {
+    fitView(resetRot) {
       if (!this.layout) return;
+      if (resetRot) this.camAngle = 0;
       const b = this.layout.viewBounds || this.layout.fullBounds;
       const bw = Math.max(1e-6, b.maxX - b.minX);
       const bh = Math.max(1e-6, b.maxY - b.minY);
+      // Account for current camAngle so rotating a landscape plan 90° fills the vertical phone screen!
+      const ca = Math.abs(Math.cos(this.camAngle));
+      const sa = Math.abs(Math.sin(this.camAngle));
+      const rotW = bw * ca + bh * sa;
+      const rotH = bw * sa + bh * ca;
       const padW = Math.max(40, this.viewW - 28);
       const padH = Math.max(40, this.viewH - 128);
       this.camX = (b.minX + b.maxX) * 0.5;
       this.camY = (b.minY + b.maxY) * 0.5;
-      this.zoom = Math.min(padW / bw, padH / bh);
+      this.zoom = Math.min(padW / rotW, padH / rotH);
       this.fitZoom = this.zoom;
-      this.minZoom = this.zoom * 0.15;
+      this.minZoom = this.zoom * 0.12;
       this.maxZoom = this.zoom * 5000;
       this.isInteracting = false;
+      this.gestureActive = false;
       this.snapValid = false;
       this.requestDraw();
     }
 
+    getRotationDeg() {
+      let deg = (this.camAngle * 180 / Math.PI) % 360;
+      if (deg < 0) deg += 360;
+      if (Math.abs(deg - 360) < 0.05 || Math.abs(deg) < 0.05) deg = 0;
+      return deg;
+    }
+
+    setRotationDeg(deg, fromSlider) {
+      const norm = ((Number(deg) || 0) % 360 + 360) % 360;
+      this.camAngle = norm * Math.PI / 180;
+      if (fromSlider) {
+        this.gestureActive = true;
+        this.isInteracting = true;
+      } else {
+        this.isInteracting = false;
+        this.gestureActive = false;
+        this.snapValid = false;
+      }
+      this.requestDraw();
+    }
+
+    rotateByDeg(deltaDeg) {
+      const next = (this.getRotationDeg() + deltaDeg + 360) % 360;
+      this.setRotationDeg(Math.round(next), false);
+    }
+
     worldToScreen(wx, wy) {
+      const ux = (wx - this.camX) * this.zoom;
+      const uy = -(wy - this.camY) * this.zoom;
+      if (!this.camAngle) {
+        return { x: this.viewW * 0.5 + ux, y: this.viewH * 0.5 + uy };
+      }
+      const c = Math.cos(this.camAngle);
+      const s = Math.sin(this.camAngle);
       return {
-        x: (wx - this.camX) * this.zoom + this.viewW * 0.5,
-        y: this.viewH * 0.5 - (wy - this.camY) * this.zoom
+        x: this.viewW * 0.5 + (ux * c - uy * s),
+        y: this.viewH * 0.5 + (ux * s + uy * c)
       };
     }
 
     screenToWorld(sx, sy) {
+      const px = sx - this.viewW * 0.5;
+      const py = sy - this.viewH * 0.5;
+      if (!this.camAngle) {
+        return {
+          x: this.camX + px / this.zoom,
+          y: this.camY - py / this.zoom
+        };
+      }
+      const c = Math.cos(this.camAngle);
+      const s = Math.sin(this.camAngle);
+      const ux = px * c + py * s;
+      const uy = -px * s + py * c;
       return {
-        x: this.camX + (sx - this.viewW * 0.5) / this.zoom,
-        y: this.camY - (sy - this.viewH * 0.5) / this.zoom
+        x: this.camX + ux / this.zoom,
+        y: this.camY - uy / this.zoom
       };
     }
 
     panBy(dxScreen, dyScreen) {
-      this.camX -= dxScreen / this.zoom;
-      this.camY += dyScreen / this.zoom;
+      const c = Math.cos(this.camAngle);
+      const s = Math.sin(this.camAngle);
+      const ux = dxScreen * c + dyScreen * s;
+      const uy = -dxScreen * s + dyScreen * c;
+      this.camX -= ux / this.zoom;
+      this.camY += uy / this.zoom;
       this.markInteracting();
       this.requestDraw();
     }
 
     zoomAt(factor, screenX, screenY) {
       const before = this.screenToWorld(screenX, screenY);
-      this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.zoom * factor));
-      this.camX = before.x - (screenX - this.viewW * 0.5) / this.zoom;
-      this.camY = before.y + (screenY - this.viewH * 0.5) / this.zoom;
-      this.markInteracting();
-      this.requestDraw();
+      const newZoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.zoom * factor));
+      this.setCameraPinned(before.x, before.y, screenX, screenY, newZoom, false, this.camAngle);
     }
 
     focusWorldPoint(wx, wy, targetWorldSpan) {
@@ -197,15 +251,25 @@
         this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, Math.max(this.zoom, desired)));
       }
       this.isInteracting = false;
+      this.gestureActive = false;
       this.requestDraw();
     }
 
-    // Pin exact world coordinate (wx, wy) directly under screen point (sx, sy) at target zoom
-    setCameraPinned(wx, wy, sx, sy, newZoom, fromTouch) {
+    // Pin exact world coordinate (wx, wy) directly under screen point (sx, sy) at target zoom & angle
+    setCameraPinned(wx, wy, sx, sy, newZoom, fromTouch, newAngle) {
       const z = Math.max(this.minZoom, Math.min(this.maxZoom, newZoom));
       this.zoom = z;
-      this.camX = wx - (sx - this.viewW * 0.5) / z;
-      this.camY = wy + (sy - this.viewH * 0.5) / z;
+      if (newAngle !== undefined && Number.isFinite(newAngle)) {
+        this.camAngle = newAngle;
+      }
+      const px = sx - this.viewW * 0.5;
+      const py = sy - this.viewH * 0.5;
+      const c = Math.cos(this.camAngle);
+      const s = Math.sin(this.camAngle);
+      const ux = px * c + py * s;
+      const uy = -px * s + py * c;
+      this.camX = wx - ux / z;
+      this.camY = wy + uy / z;
       if (fromTouch) {
         this.gestureActive = true;
         this.isInteracting = true;
@@ -340,6 +404,7 @@
       this.snapState = {
         camX: this.camX,
         camY: this.camY,
+        camAngle: this.camAngle,
         zoom: this.zoom,
         viewW: this.viewW,
         viewH: this.viewH,
@@ -347,6 +412,19 @@
         layoutIdx: this.layoutIdx
       };
       this.snapValid = true;
+    }
+
+    _getWorldViewportBounds() {
+      const p0 = this.screenToWorld(0, 0);
+      const p1 = this.screenToWorld(this.viewW, 0);
+      const p2 = this.screenToWorld(this.viewW, this.viewH);
+      const p3 = this.screenToWorld(0, this.viewH);
+      return {
+        vMinX: Math.min(p0.x, p1.x, p2.x, p3.x),
+        vMaxX: Math.max(p0.x, p1.x, p2.x, p3.x),
+        vMinY: Math.min(p0.y, p1.y, p2.y, p3.y),
+        vMaxY: Math.max(p0.y, p1.y, p2.y, p3.y)
+      };
     }
 
     _shouldUseSnapshotDuringGesture() {
@@ -364,12 +442,11 @@
       // When zoomed deep in (< 18% of map), live spatial-grid vectors take <3ms with zero blur!
       const g = this.layout.grid;
       if (!g) return false;
-      const halfW = (this.viewW * 0.5) / this.zoom;
-      const halfH = (this.viewH * 0.5) / this.zoom;
-      const c0 = Math.max(0, Math.floor((this.camX - halfW - g.minX) * g.invX));
-      const c1 = Math.min(g.N - 1, Math.floor((this.camX + halfW - g.minX) * g.invX));
-      const r0 = Math.max(0, Math.floor((this.camY - halfH - g.minY) * g.invY));
-      const r1 = Math.min(g.N - 1, Math.floor((this.camY + halfH - g.minY) * g.invY));
+      const { vMinX, vMaxX, vMinY, vMaxY } = this._getWorldViewportBounds();
+      const c0 = Math.max(0, Math.floor((vMinX - g.minX) * g.invX));
+      const c1 = Math.min(g.N - 1, Math.floor((vMaxX - g.minX) * g.invX));
+      const r0 = Math.max(0, Math.floor((vMinY - g.minY) * g.invY));
+      const r1 = Math.min(g.N - 1, Math.floor((vMaxY - g.minY) * g.invY));
       const visFrac = ((c1 - c0 + 1) * (r1 - r0 + 1)) / (g.N * g.N);
       return visFrac >= 0.18;
     }
@@ -922,27 +999,34 @@
       }
 
       if (this._shouldUseSnapshotDuringGesture()) {
-        // Exact 0.00px-jump full-retina viewport snapshot transform during huge full-map pan/pinch!
+        // Exact 0.00px-jump full-retina viewport snapshot transform (supports Pan + Zoom + 360° Rotation at 120 FPS!)
         const s = this.snapState;
         const sc = this.zoom / s.zoom;
-        const dx = (s.camX - this.camX) * this.zoom + this.viewW * 0.5 * (1 - sc);
-        const dy = (this.camY - s.camY) * this.zoom + this.viewH * 0.5 * (1 - sc);
-        ctx.drawImage(this.snapCanvas, dx, dy, this.viewW * sc, this.viewH * sc);
+        const anchor = this.worldToScreen(s.camX, s.camY);
+        const dAng = this.camAngle - (s.camAngle || 0);
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+        if (dAng) ctx.rotate(dAng);
+        if (sc !== 1) ctx.scale(sc, sc);
+        ctx.drawImage(this.snapCanvas, -this.viewW * 0.5, -this.viewH * 0.5, this.viewW, this.viewH);
+        ctx.restore();
       } else {
-        // Crisp live spatial-grid vector render (always used when zoomed in or settled — ZERO blur!)
-        const halfW = (this.viewW * 0.5) / this.zoom;
-        const halfH = (this.viewH * 0.5) / this.zoom;
-        const vMinX = this.camX - halfW;
-        const vMaxX = this.camX + halfW;
-        const vMinY = this.camY - halfH;
-        const vMaxY = this.camY + halfH;
+        // Crisp live spatial-grid vector render (supports exact 360° rotation with zero corner clipping!)
+        const { vMinX, vMaxX, vMinY, vMaxY } = this._getWorldViewportBounds();
         const ox = this.viewW * 0.5 - this.camX * this.zoom;
         const oy = this.viewH * 0.5 + this.camY * this.zoom;
 
+        ctx.save();
+        if (this.camAngle) {
+          ctx.translate(this.viewW * 0.5, this.viewH * 0.5);
+          ctx.rotate(this.camAngle);
+          ctx.translate(-this.viewW * 0.5, -this.viewH * 0.5);
+        }
         this._drawFills(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy);
         this._drawViewportSegments(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy);
         this._drawViewportCircles(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy);
         this._drawTexts(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy, 2600);
+        ctx.restore();
 
         if (!this.isInteracting) {
           // Save crisp geometry-only frame BEFORE overlays so gestures stay 100% crisp & artifact-free

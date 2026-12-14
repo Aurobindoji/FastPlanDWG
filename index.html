@@ -68,7 +68,7 @@
     <div class="m-splash-spacer"></div>
     <div class="m-splash-foot">
       <div class="m-splash-bar"><span></span></div>
-      <div class="m-splash-ver">v1.0.3</div>
+      <div class="m-splash-ver">v1.0.4</div>
     </div>
   </div>
 
@@ -174,6 +174,16 @@
     </div>
   </div>
 
+  <!-- 4B. Floating North Compass Pill (Auto-appears when map is rotated; 1-tap resets to 0°) -->
+  <button id="mCompassPill" class="m-compass-pill hidden" type="button" title="Reset North (0°)">
+    <svg id="mCompassNeedle" viewBox="0 0 24 24" aria-hidden="true">
+      <polygon points="12,3 15.2,12 12,10.5 8.8,12" fill="#f43f5e"/>
+      <polygon points="12,21 15.2,12 12,13.5 8.8,12" fill="#cbd5e1"/>
+      <circle cx="12" cy="12" r="1.4" fill="#ffffff"/>
+    </svg>
+    <span id="mCompassDeg">0°</span>
+  </button>
+
   <!-- 5. Floating Glassmorphic Bottom CAD Dock (Layers • Measure • Theme • Fit • Layout) -->
   <nav id="mBottomDock" class="m-bottom-dock hidden" aria-label="CAD Tools">
     <button id="mToolLayers" class="m-dock-btn" type="button">
@@ -219,6 +229,21 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
         <span id="mDrawerInfoLbl">ड्रॉइंग जानकारी</span>
       </button>
+
+      <!-- 360° Map Rotation Control inside Drawer -->
+      <div id="mDrawerRotateCard" class="m-rot-card hidden">
+        <div class="m-rot-hdr">
+          <span id="mDrawerRotLbl" class="m-rot-lbl">नक्शा घुमाएँ (360°)</span>
+          <span id="mRotVal" class="m-rot-val">0°</span>
+        </div>
+        <div class="m-rot-btns">
+          <button id="mBtnRotL90" class="m-rot-btn" type="button">↺ 90°</button>
+          <button id="mBtnRotR90" class="m-rot-btn" type="button">↻ 90°</button>
+          <button id="mBtnRot180" class="m-rot-btn" type="button">180°</button>
+          <button id="mBtnRotReset" class="m-rot-btn reset" type="button">0°</button>
+        </div>
+        <input id="mRotSlider" class="m-rot-slider" type="range" min="0" max="360" step="1" value="0" aria-label="Rotate 360 degrees" />
+      </div>
     </div>
 
     <div id="mDrawerSecTitle" class="m-drawer-sec">हाल की फ़ाइलें</div>
@@ -228,7 +253,7 @@
       <button id="mBtnUpdate" class="m-update-btn" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
         <span id="mUpdateLbl">अपडेट जाँचें</span>
-        <span id="mUpdateVer" class="m-update-ver">v1.0.3</span>
+        <span id="mUpdateVer" class="m-update-ver">v1.0.4</span>
       </button>
       <div class="m-lang-row">
         <span id="mLangLabel" class="m-lang-lbl">भाषा</span>
