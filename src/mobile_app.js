@@ -890,15 +890,24 @@
   });
 
   // =========================================================================
-  // 60 FPS Touch & Pointer Gestures (Pan, Pinch-Zoom, Double-Tap Fit, Measure Tap)
+  // 60 FPS Precision Touch & Pointer Gestures
+  // (World-Locked Pinch-Zoom, Zero-Drift Pan, Post-Pinch Finger-Lift Guard, Double-Tap Pinpoint)
   // =========================================================================
   const canvas = $('mCanvas');
   const pointers = new Map();
-  let lastPinchDist = 0;
-  let lastPinchMid = null;
   let tapStart = null;
+  let panAnchor = null;     // { wx, wy, zoom } locked world point under dragging finger
+  let pinchAnchor = null;   // { wx, wy, dist0, zoom0 } locked world pinpoint between 2 fingers
+  let hadPinchInGesture = false; // Prevents rogue 1-finger fling when lifting 2 fingers asynchronously!
   let lastTapTime = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
   let singleTapTimer = null;
+
+  function toCanvasXY(ev) {
+    const r = canvas.getBoundingClientRect();
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  }
 
   function onCanvasTap(sx, sy) {
     if (!renderer.layout) return;
@@ -917,85 +926,105 @@
 
   canvas.addEventListener('pointerdown', (ev) => {
     if (!renderer.layout) return;
-    canvas.setPointerCapture(ev.pointerId);
-    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
+    const pos = toCanvasXY(ev);
+    pointers.set(ev.pointerId, pos);
 
     if (pointers.size === 1) {
-      tapStart = { x: ev.clientX, y: ev.clientY, time: performance.now(), moved: false };
+      hadPinchInGesture = false;
+      pinchAnchor = null;
+      panAnchor = null;
+      tapStart = { x: pos.x, y: pos.y, time: performance.now(), moved: false };
       if (renderer.measure.active && renderer.measure.snapEnabled) {
-        renderer.measure.hoverPt = renderer.findSnapPoint(ev.clientX, ev.clientY, 28);
+        renderer.measure.hoverPt = renderer.findSnapPoint(pos.x, pos.y, 28);
         renderer.requestDraw();
       }
     } else if (pointers.size === 2) {
+      // Lock exact world pinpoint directly between both fingers at pinch start!
+      hadPinchInGesture = true;
       tapStart = null;
+      panAnchor = null;
       const pts = Array.from(pointers.values());
-      lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      lastPinchMid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+      const dist0 = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const mid0 = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+      const wMid = renderer.screenToWorld(mid0.x, mid0.y);
+      pinchAnchor = { wx: wMid.x, wy: wMid.y, dist0, zoom0: renderer.zoom };
     }
   });
 
   canvas.addEventListener('pointermove', (ev) => {
     if (!renderer.layout) return;
+    const pos = toCanvasXY(ev);
     if (!pointers.has(ev.pointerId)) {
-      // Desktop hover snap preview
       if (renderer.measure.active && renderer.measure.snapEnabled) {
-        renderer.measure.hoverPt = renderer.findSnapPoint(ev.clientX, ev.clientY, 24);
+        renderer.measure.hoverPt = renderer.findSnapPoint(pos.x, pos.y, 24);
         renderer.requestDraw();
       }
       return;
     }
-    const prev = pointers.get(ev.pointerId);
-    const dx = ev.clientX - prev.x;
-    const dy = ev.clientY - prev.y;
-    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    pointers.set(ev.pointerId, pos);
 
-    if (pointers.size === 1) {
-      if (tapStart && Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) > 8) {
-        tapStart.moved = true;
-      }
-      if (!tapStart || tapStart.moved) {
-        renderer.panBy(dx, dy);
-      }
-    } else if (pointers.size === 2) {
+    if (pointers.size === 2 && pinchAnchor) {
       const pts = Array.from(pointers.values());
-      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const mid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
-      if (lastPinchMid) {
-        renderer.panBy(mid.x - lastPinchMid.x, mid.y - lastPinchMid.y);
+      const targetZoom = pinchAnchor.zoom0 * (dist / pinchAnchor.dist0);
+      // Mathematically keeps the exact pinpoint (wx, wy) glued between both fingertips!
+      renderer.setCameraPinned(pinchAnchor.wx, pinchAnchor.wy, mid.x, mid.y, targetZoom);
+    } else if (pointers.size === 1 && !hadPinchInGesture) {
+      if (tapStart && !tapStart.moved) {
+        // 10px touch deadzone prevents accidental movement or blur on normal taps!
+        if (Math.hypot(pos.x - tapStart.x, pos.y - tapStart.y) < 10) return;
+        tapStart.moved = true;
+        const wStart = renderer.screenToWorld(pos.x, pos.y);
+        panAnchor = { wx: wStart.x, wy: wStart.y, zoom: renderer.zoom };
+        return;
       }
-      if (lastPinchDist > 8 && dist > 8) {
-        renderer.zoomAt(dist / lastPinchDist, mid.x, mid.y);
+      if (panAnchor) {
+        renderer.setCameraPinned(panAnchor.wx, panAnchor.wy, pos.x, pos.y, panAnchor.zoom);
       }
-      lastPinchDist = dist;
-      lastPinchMid = mid;
     }
   });
 
   function onPointerEnd(ev) {
+    const pos = toCanvasXY(ev);
     pointers.delete(ev.pointerId);
+
     if (pointers.size < 2) {
-      lastPinchDist = 0;
-      lastPinchMid = null;
+      pinchAnchor = null;
     }
-    if (pointers.size === 0 && tapStart && !tapStart.moved && performance.now() - tapStart.time < 320) {
-      const sx = ev.clientX, sy = ev.clientY;
-      const now = performance.now();
-      if (!renderer.measure.active && now - lastTapTime < 280) {
-        if (singleTapTimer) clearTimeout(singleTapTimer);
-        lastTapTime = 0;
-        // Double tap toggles between Fit View and 2.5x Zoom!
-        if (renderer.zoom > renderer.minZoom * 10) renderer.fitView();
-        else renderer.zoomAt(2.5, sx, sy);
-      } else {
-        lastTapTime = now;
-        if (renderer.measure.active) {
-          onCanvasTap(sx, sy);
+
+    if (pointers.size === 0) {
+      const wasTap = !hadPinchInGesture && tapStart && !tapStart.moved && (performance.now() - tapStart.time < 320);
+      hadPinchInGesture = false;
+      panAnchor = null;
+      tapStart = null;
+      renderer.endInteractionNow();
+
+      if (wasTap) {
+        const now = performance.now();
+        if (!renderer.measure.active && now - lastTapTime < 280 && Math.hypot(pos.x - lastTapX, pos.y - lastTapY) < 34) {
+          if (singleTapTimer) clearTimeout(singleTapTimer);
+          lastTapTime = 0;
+          const fitZ = renderer.fitZoom || renderer.minZoom;
+          if (renderer.zoom > fitZ * 18) renderer.fitView();
+          else {
+            const wPt = renderer.screenToWorld(pos.x, pos.y);
+            renderer.setCameraPinned(wPt.x, wPt.y, pos.x, pos.y, renderer.zoom * 3.0);
+            renderer.endInteractionNow();
+          }
         } else {
-          singleTapTimer = setTimeout(() => onCanvasTap(sx, sy), 240);
+          lastTapTime = now;
+          lastTapX = pos.x;
+          lastTapY = pos.y;
+          if (renderer.measure.active) {
+            onCanvasTap(pos.x, pos.y);
+          } else {
+            singleTapTimer = setTimeout(() => onCanvasTap(pos.x, pos.y), 240);
+          }
         }
       }
     }
-    if (pointers.size === 0) tapStart = null;
   }
 
   canvas.addEventListener('pointerup', onPointerEnd);
@@ -1005,8 +1034,9 @@
   canvas.addEventListener('wheel', (ev) => {
     if (!renderer.layout) return;
     ev.preventDefault();
+    const pos = toCanvasXY(ev);
     const factor = ev.deltaY < 0 ? 1.18 : (1 / 1.18);
-    renderer.zoomAt(factor, ev.clientX, ev.clientY);
+    renderer.zoomAt(factor, pos.x, pos.y);
   }, { passive: false });
 
   window.addEventListener('resize', () => {

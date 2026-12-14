@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
 
         handleIncomingIntent(getIntent(), true);
         webView.clearCache(true);
-        webView.loadUrl(APP_ORIGIN + "/index.html?v=2");
+        webView.loadUrl(APP_ORIGIN + "/index.html?v=3");
     }
 
     @Override
@@ -386,7 +386,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception ex) {
-                return "1.0.1";
+                return "1.0.2";
             }
         }
 
