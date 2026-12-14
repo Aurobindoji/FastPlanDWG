@@ -1,0 +1,11 @@
+node_modules/
+dist/
+HANDOVER.md
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/*.jks
+android/app/src/main/assets/www/
+*.log
+.DS_Store

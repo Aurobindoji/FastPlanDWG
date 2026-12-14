@@ -1,0 +1,763 @@
+/* FastPlanDWG — 60-120 FPS Dual-Layer Spatial CAD Canvas Renderer
+ * Features:
+ * - Full-sheet offscreen backing cache for 120 FPS pinch-zoom & pan
+ * - Crisp spatial-grid live viewport vector redraw on zoom settle
+ * - AutoCAD Dark (#101419) & Crisp White Paper (#f8fafc) themes
+ * - Instant O(1) Layer visibility filtering
+ * - Measure Distance / Polygon Area + Magnetic OSNAP (Endpoint / Midpoint / Center)
+ * - Text Search Pinpoint with animated amber radar pulse
+ * License: GPL-3.0-or-later
+ */
+(function (root) {
+  'use strict';
+
+  const Aci = root.CadAci;
+  const Geom = root.CadGeometry;
+
+  class CadRenderer {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d', { alpha: false });
+      this.scene = null;
+      this.layoutIdx = 0;
+      this.layout = null;
+
+      // Camera: screenX = (worldX - camX) * zoom + viewW/2
+      //         screenY = viewH/2 - (worldY - camY) * zoom   (CAD Y-up!)
+      this.camX = 0;
+      this.camY = 0;
+      this.zoom = 1;
+      this.minZoom = 1e-6;
+      this.maxZoom = 1e6;
+      this.viewW = 360;
+      this.viewH = 640;
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+      this.isDark = true;
+      this.themeColors = [];
+      this.layerVis = new Uint8Array(0);
+
+      // Backing cache for buttery 120 FPS gesture frames
+      this.backing = document.createElement('canvas');
+      this.backingCtx = this.backing.getContext('2d');
+      this.backingBounds = null;
+      this.backingDirty = true;
+      this.backingScale = 1;
+
+      this.isInteracting = false;
+      this._settleTimer = null;
+      this._rafId = 0;
+      this._dirty = false;
+
+      // Search highlight state
+      this.searchHighlight = null; // { x, y, h, text, startTime }
+
+      // Measure & OSNAP state
+      this.measure = {
+        active: false,
+        mode: 'dist', // 'dist' | 'area'
+        snapEnabled: true,
+        points: [],   // [{ x, y, snapKind }]
+        hoverPt: null, // { x, y, snapKind }
+        unitOverride: 'auto' // 'auto' | 'm' | 'mm' | 'cm' | 'ft' | 'in'
+      };
+
+      // Deduplication stamp array for spatial grid queries
+      this._segStamp = new Uint32Array(0);
+      this._curStamp = 1;
+    }
+
+    resize(w, h) {
+      this.viewW = Math.max(1, Math.floor(w));
+      this.viewH = Math.max(1, Math.floor(h));
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.canvas.width = Math.floor(this.viewW * this.dpr);
+      this.canvas.height = Math.floor(this.viewH * this.dpr);
+      this.canvas.style.width = this.viewW + 'px';
+      this.canvas.style.height = this.viewH + 'px';
+      this.requestDraw();
+    }
+
+    setTheme(isDark) {
+      this.isDark = !!isDark;
+      this.rebuildThemeColors();
+      this.backingDirty = true;
+      this.requestDraw();
+    }
+
+    rebuildThemeColors() {
+      if (!this.scene) return;
+      this.themeColors = this.scene.colors.map(hex => Aci.mapColorForTheme(hex, this.isDark));
+    }
+
+    setScene(scene) {
+      this.scene = scene;
+      this.layerVis = new Uint8Array(scene.layers.length);
+      for (let i = 0; i < scene.layers.length; i++) {
+        this.layerVis[i] = scene.layers[i].visible ? 1 : 0;
+      }
+      this.rebuildThemeColors();
+      this.searchHighlight = null;
+      this.clearMeasure();
+      this.setLayout(0);
+    }
+
+    setLayout(idx) {
+      if (!this.scene || !this.scene.layouts.length) return;
+      this.layoutIdx = Math.max(0, Math.min(this.scene.layouts.length - 1, idx));
+      this.layout = this.scene.layouts[this.layoutIdx];
+      if (!this.layout.grid) {
+        Geom.buildSpatialIndex(this.layout);
+      }
+      if (this._segStamp.length < this.layout.segCount) {
+        this._segStamp = new Uint32Array(this.layout.segCount + 16);
+        this._curStamp = 1;
+      }
+      this.backingDirty = true;
+      this.fitView();
+    }
+
+    setLayerVisible(layerId, visible) {
+      if (!this.scene || layerId < 0 || layerId >= this.layerVis.length) return;
+      this.scene.layers[layerId].visible = !!visible;
+      this.layerVis[layerId] = visible ? 1 : 0;
+      this.backingDirty = true;
+      this.requestDraw();
+    }
+
+    setAllLayersVisible(visible) {
+      if (!this.scene) return;
+      const v = visible ? 1 : 0;
+      for (let i = 0; i < this.scene.layers.length; i++) {
+        this.scene.layers[i].visible = !!visible;
+        this.layerVis[i] = v;
+      }
+      this.backingDirty = true;
+      this.requestDraw();
+    }
+
+    fitView() {
+      if (!this.layout) return;
+      const b = this.layout.viewBounds || this.layout.fullBounds;
+      const bw = Math.max(1e-6, b.maxX - b.minX);
+      const bh = Math.max(1e-6, b.maxY - b.minY);
+      const padW = Math.max(40, this.viewW - 28);
+      const padH = Math.max(40, this.viewH - 128);
+      this.camX = (b.minX + b.maxX) * 0.5;
+      this.camY = (b.minY + b.maxY) * 0.5;
+      this.zoom = Math.min(padW / bw, padH / bh);
+      this.minZoom = this.zoom * 0.15;
+      this.maxZoom = this.zoom * 500;
+      this.requestDraw();
+    }
+
+    worldToScreen(wx, wy) {
+      return {
+        x: (wx - this.camX) * this.zoom + this.viewW * 0.5,
+        y: this.viewH * 0.5 - (wy - this.camY) * this.zoom
+      };
+    }
+
+    screenToWorld(sx, sy) {
+      return {
+        x: this.camX + (sx - this.viewW * 0.5) / this.zoom,
+        y: this.camY - (sy - this.viewH * 0.5) / this.zoom
+      };
+    }
+
+    panBy(dxScreen, dyScreen) {
+      this.camX -= dxScreen / this.zoom;
+      this.camY += dyScreen / this.zoom;
+      this.markInteracting();
+      this.requestDraw();
+    }
+
+    zoomAt(factor, screenX, screenY) {
+      const before = this.screenToWorld(screenX, screenY);
+      this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.zoom * factor));
+      this.camX = before.x - (screenX - this.viewW * 0.5) / this.zoom;
+      this.camY = before.y + (screenY - this.viewH * 0.5) / this.zoom;
+      this.markInteracting();
+      this.requestDraw();
+    }
+
+    focusWorldPoint(wx, wy, targetWorldSpan) {
+      this.camX = wx;
+      this.camY = wy;
+      if (targetWorldSpan && targetWorldSpan > 0) {
+        const desired = Math.min(this.viewW, this.viewH) * 0.42 / targetWorldSpan;
+        this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, Math.max(this.zoom, desired)));
+      }
+      this.isInteracting = false;
+      this.requestDraw();
+    }
+
+    markInteracting() {
+      this.isInteracting = true;
+      if (this._settleTimer) clearTimeout(this._settleTimer);
+      this._settleTimer = setTimeout(() => {
+        this.isInteracting = false;
+        this.requestDraw();
+      }, 110);
+    }
+
+    clearMeasure() {
+      this.measure.points = [];
+      this.measure.hoverPt = null;
+      this.requestDraw();
+    }
+
+    // Find nearest magnetic OSNAP point within pixel radius
+    findSnapPoint(screenX, screenY, pxRadius) {
+      if (!this.layout || !this.layout.grid || !this.measure.snapEnabled) return null;
+      const g = this.layout.grid;
+      const wPt = this.screenToWorld(screenX, screenY);
+      const worldR = (pxRadius || 24) / this.zoom;
+      const c0 = Math.max(0, Math.floor((wPt.x - worldR - g.minX) * g.invX));
+      const c1 = Math.min(g.N - 1, Math.floor((wPt.x + worldR - g.minX) * g.invX));
+      const r0 = Math.max(0, Math.floor((wPt.y - worldR - g.minY) * g.invY));
+      const r1 = Math.min(g.N - 1, Math.floor((wPt.y + worldR - g.minY) * g.invY));
+
+      const sc = this.layout.snapCoords;
+      const sk = this.layout.snapKind;
+      const sl = this.layout.snapLayer;
+      const vis = this.layerVis;
+      const maxD2 = worldR * worldR;
+
+      let bestD2 = maxD2;
+      let best = null;
+      for (let r = r0; r <= r1; r++) {
+        const rowOff = r * g.N;
+        for (let c = c0; c <= c1; c++) {
+          const arr = g.snapBuckets[rowOff + c];
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) {
+            const idx = arr[k];
+            if (!vis[sl[idx]]) continue;
+            const sx = sc[idx * 2], sy = sc[idx * 2 + 1];
+            const dx = sx - wPt.x, dy = sy - wPt.y;
+            const d2 = dx * dx + dy * dy;
+            // Slightly prefer exact endpoints (kind=0) over midpoints (kind=1)
+            const weight = sk[idx] === 0 ? 0.85 : 1.0;
+            if (d2 * weight < bestD2) {
+              bestD2 = d2 * weight;
+              best = { x: sx, y: sy, snapKind: sk[idx] };
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    // Format distance / area cleanly using drawing units or manual unit override
+    getMeasureStats() {
+      const pts = this.measure.points;
+      const meta = this.scene ? this.scene.meta : { unitLabel: 'units', unitToMeters: 1, unitKey: 'unitless' };
+      const ov = this.measure.unitOverride;
+      let mult = 1;
+      let label = meta.unitLabel || 'units';
+
+      if (ov && ov !== 'auto') {
+        const toM = meta.unitToMeters || 1;
+        if (ov === 'm') { mult = toM; label = 'm'; }
+        else if (ov === 'mm') { mult = toM * 1000; label = 'mm'; }
+        else if (ov === 'cm') { mult = toM * 100; label = 'cm'; }
+        else if (ov === 'ft') { mult = toM / 0.3048; label = 'ft'; }
+        else if (ov === 'in') { mult = toM / 0.0254; label = 'in'; }
+      }
+
+      let totalDist = 0;
+      let lastSeg = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) * mult;
+        totalDist += d;
+        lastSeg = d;
+      }
+
+      let area = 0;
+      let perimeter = totalDist;
+      if (pts.length >= 3) {
+        let sum = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          sum += a.x * b.y - b.x * a.y;
+        }
+        area = Math.abs(sum) * 0.5 * mult * mult;
+        perimeter += Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) * mult;
+      }
+
+      return { count: pts.length, totalDist, lastSeg, area, perimeter, unit: label };
+    }
+
+    // Build offscreen full-sheet backing cache (capped to 1600px max side for fast build & low RAM)
+    rebuildBacking() {
+      if (!this.layout) return;
+      const b = this.layout.viewBounds || this.layout.fullBounds;
+      const bw = Math.max(1e-6, b.maxX - b.minX);
+      const bh = Math.max(1e-6, b.maxY - b.minY);
+      const maxDim = 1536;
+      const scale = Math.min(maxDim / bw, maxDim / bh);
+      const cw = Math.max(64, Math.min(maxDim, Math.ceil(bw * scale) + 16));
+      const ch = Math.max(64, Math.min(maxDim, Math.ceil(bh * scale) + 16));
+
+      this.backing.width = cw;
+      this.backing.height = ch;
+      this.backingScale = scale;
+      this.backingBounds = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY, cw, ch };
+
+      const ctx = this.backingCtx;
+      ctx.fillStyle = this.isDark ? '#101419' : '#f8fafc';
+      ctx.fillRect(0, 0, cw, ch);
+
+      const ox = 8 - b.minX * scale;
+      const oy = ch - 8 + b.minY * scale;
+
+      this._drawFills(ctx, b.minX, b.minY, b.maxX, b.maxY, scale, ox, oy);
+      this._drawAllSegmentsBatched(ctx, scale, ox, oy);
+      this._drawTexts(ctx, b.minX, b.minY, b.maxX, b.maxY, scale, ox, oy, 1200);
+      this.backingDirty = false;
+    }
+
+    _drawFills(ctx, vMinX, vMinY, vMaxX, vMaxY, zoom, ox, oy) {
+      const fills = this.layout.fills;
+      if (!fills || !fills.length) return;
+      const vis = this.layerVis;
+      const cols = this.themeColors;
+      for (let i = 0; i < fills.length; i++) {
+        const f = fills[i];
+        if (!vis[f.layerIdx]) continue;
+        const pts = f.pts;
+        if (pts.length < 6) continue;
+        // Quick bbox cull
+        let fx0 = pts[0], fx1 = pts[0], fy0 = pts[1], fy1 = pts[1];
+        for (let k = 2; k < pts.length; k += 2) {
+          if (pts[k] < fx0) fx0 = pts[k]; else if (pts[k] > fx1) fx1 = pts[k];
+          if (pts[k + 1] < fy0) fy0 = pts[k + 1]; else if (pts[k + 1] > fy1) fy1 = pts[k + 1];
+        }
+        if (fx1 < vMinX || fx0 > vMaxX || fy1 < vMinY || fy0 > vMaxY) continue;
+        ctx.save();
+        ctx.globalAlpha = f.alpha || 0.5;
+        ctx.fillStyle = cols[f.colorIdx] || '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(pts[0] * zoom + ox, oy - pts[1] * zoom);
+        for (let k = 2; k < pts.length; k += 2) {
+          ctx.lineTo(pts[k] * zoom + ox, oy - pts[k + 1] * zoom);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    _drawAllSegmentsBatched(ctx, zoom, ox, oy) {
+      const lo = this.layout;
+      const count = lo.segCount;
+      if (!count) return;
+      const sc = lo.segCoords;
+      const sl = lo.segLayer;
+      const scol = lo.segColor;
+      const sd = lo.segDash;
+      const sw = lo.segWidth;
+      const vis = this.layerVis;
+      const cols = this.themeColors;
+
+      // Batch thin solid lines by color for blazing fast single-stroke draws
+      const byColor = new Map();
+      const special = [];
+      for (let i = 0; i < count; i++) {
+        if (!vis[sl[i]]) continue;
+        const wPx = sw[i] * zoom;
+        if (sd[i] !== 0 || wPx > 1.8) {
+          special.push(i);
+          continue;
+        }
+        const ci = scol[i];
+        let arr = byColor.get(ci);
+        if (!arr) { arr = []; byColor.set(ci, arr); }
+        arr.push(i);
+      }
+
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.05;
+
+      for (const [ci, arr] of byColor.entries()) {
+        ctx.strokeStyle = cols[ci] || '#ffffff';
+        ctx.beginPath();
+        for (let k = 0; k < arr.length; k++) {
+          const j = arr[k] * 4;
+          ctx.moveTo(sc[j] * zoom + ox, oy - sc[j + 1] * zoom);
+          ctx.lineTo(sc[j + 2] * zoom + ox, oy - sc[j + 3] * zoom);
+        }
+        ctx.stroke();
+      }
+
+      // Draw dashed or wide polyline segments
+      for (let k = 0; k < special.length; k++) {
+        const i = special[k];
+        const j = i * 4;
+        ctx.strokeStyle = cols[scol[i]] || '#ffffff';
+        ctx.lineWidth = Math.max(1.05, Math.min(18, sw[i] * zoom));
+        const d = sd[i];
+        if (d === 1) ctx.setLineDash([6, 4]);
+        else if (d === 2) ctx.setLineDash([10, 3, 2, 3]);
+        else if (d === 3) ctx.setLineDash([2, 3]);
+        else ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(sc[j] * zoom + ox, oy - sc[j + 1] * zoom);
+        ctx.lineTo(sc[j + 2] * zoom + ox, oy - sc[j + 3] * zoom);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+
+    _drawViewportSegments(ctx, vMinX, vMinY, vMaxX, vMaxY, zoom, ox, oy) {
+      const lo = this.layout;
+      const g = lo.grid;
+      if (!g || !lo.segCount) return;
+
+      const c0 = Math.max(0, Math.floor((vMinX - g.minX) * g.invX));
+      const c1 = Math.min(g.N - 1, Math.floor((vMaxX - g.minX) * g.invX));
+      const r0 = Math.max(0, Math.floor((vMinY - g.minY) * g.invY));
+      const r1 = Math.min(g.N - 1, Math.floor((vMaxY - g.minY) * g.invY));
+
+      this._curStamp++;
+      if (this._curStamp >= 0xfffffffe) {
+        this._segStamp.fill(0);
+        this._curStamp = 1;
+      }
+      const stamp = this._curStamp;
+      const stamps = this._segStamp;
+
+      const sc = lo.segCoords;
+      const sl = lo.segLayer;
+      const scol = lo.segColor;
+      const sd = lo.segDash;
+      const sw = lo.segWidth;
+      const vis = this.layerVis;
+      const cols = this.themeColors;
+
+      const byColor = new Map();
+      const special = [];
+
+      const visit = (i) => {
+        if (stamps[i] === stamp) return;
+        stamps[i] = stamp;
+        if (!vis[sl[i]]) return;
+        const j = i * 4;
+        const x1 = sc[j], y1 = sc[j + 1], x2 = sc[j + 2], y2 = sc[j + 3];
+        if (Math.max(x1, x2) < vMinX || Math.min(x1, x2) > vMaxX ||
+            Math.max(y1, y2) < vMinY || Math.min(y1, y2) > vMaxY) return;
+        const wPx = sw[i] * zoom;
+        if (sd[i] !== 0 || wPx > 1.8) {
+          special.push(i);
+          return;
+        }
+        const ci = scol[i];
+        let arr = byColor.get(ci);
+        if (!arr) { arr = []; byColor.set(ci, arr); }
+        arr.push(i);
+      };
+
+      for (let i = 0; i < g.largeSegs.length; i++) visit(g.largeSegs[i]);
+      for (let r = r0; r <= r1; r++) {
+        const rowOff = r * g.N;
+        for (let c = c0; c <= c1; c++) {
+          const arr = g.segBuckets[rowOff + c];
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) visit(arr[k]);
+        }
+      }
+
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.15;
+
+      for (const [ci, arr] of byColor.entries()) {
+        ctx.strokeStyle = cols[ci] || '#ffffff';
+        ctx.beginPath();
+        for (let k = 0; k < arr.length; k++) {
+          const j = arr[k] * 4;
+          ctx.moveTo(sc[j] * zoom + ox, oy - sc[j + 1] * zoom);
+          ctx.lineTo(sc[j + 2] * zoom + ox, oy - sc[j + 3] * zoom);
+        }
+        ctx.stroke();
+      }
+
+      for (let k = 0; k < special.length; k++) {
+        const i = special[k];
+        const j = i * 4;
+        ctx.strokeStyle = cols[scol[i]] || '#ffffff';
+        ctx.lineWidth = Math.max(1.15, Math.min(24, sw[i] * zoom));
+        const d = sd[i];
+        if (d === 1) ctx.setLineDash([7, 4]);
+        else if (d === 2) ctx.setLineDash([12, 3, 2, 3]);
+        else if (d === 3) ctx.setLineDash([2, 3]);
+        else ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(sc[j] * zoom + ox, oy - sc[j + 1] * zoom);
+        ctx.lineTo(sc[j + 2] * zoom + ox, oy - sc[j + 3] * zoom);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+
+    _drawTexts(ctx, vMinX, vMinY, vMaxX, vMaxY, zoom, ox, oy, maxBudget) {
+      const texts = this.layout.texts;
+      if (!texts || !texts.length) return;
+      const vis = this.layerVis;
+      const cols = this.themeColors;
+      let drawn = 0;
+      const limit = maxBudget || 2400;
+
+      for (let i = 0; i < texts.length; i++) {
+        const t = texts[i];
+        if (!vis[t.layerIdx]) continue;
+        const pxH = t.h * zoom;
+        if (pxH < 3.2) continue; // Skip illegible microscopic text when zoomed far out
+        const pad = t.h * Math.max(4, t.text.length * 0.7);
+        if (t.x + pad < vMinX || t.x - pad > vMaxX || t.y + pad < vMinY || t.y - pad > vMaxY) continue;
+        if (++drawn > limit) break;
+
+        const sx = t.x * zoom + ox;
+        const sy = oy - t.y * zoom;
+        const fontPx = Math.min(180, pxH * 1.15);
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        if (t.rot) ctx.rotate(-t.rot); // Canvas Y-down -> negate CAD CCW rotation
+        ctx.font = `${fontPx.toFixed(1)}px "Segoe UI", Roboto, Arial, sans-serif`;
+        ctx.fillStyle = cols[t.colorIdx] || '#ffffff';
+        ctx.textAlign = t.halign === 1 || t.halign === 4 ? 'center' : (t.halign === 2 ? 'right' : 'left');
+        ctx.textBaseline = t.valign === 3 ? 'top' : (t.valign === 2 ? 'middle' : 'alphabetic');
+
+        if (t.text.includes('\n')) {
+          const lines = t.text.split('\n');
+          const lh = fontPx * 1.22;
+          for (let li = 0; li < lines.length; li++) {
+            ctx.fillText(lines[li], 0, li * lh);
+          }
+        } else {
+          ctx.fillText(t.text, 0, 0);
+        }
+        ctx.restore();
+      }
+    }
+
+    _drawOverlays(ctx) {
+      // 1. Search highlight amber pulsing radar
+      if (this.searchHighlight) {
+        const sh = this.searchHighlight;
+        const pt = this.worldToScreen(sh.x, sh.y);
+        const age = (performance.now() - sh.startTime) * 0.001;
+        const pulse = (age * 1.4) % 1;
+
+        ctx.save();
+        ctx.strokeStyle = `rgba(251, 191, 36, ${(1 - pulse) * 0.9})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 14 + pulse * 34, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp label pill above target
+        const label = sh.text.length > 28 ? sh.text.slice(0, 27) + '…' : sh.text;
+        ctx.font = '600 12px "Segoe UI", Roboto, sans-serif';
+        const tw = ctx.measureText(label).width;
+        const bx = pt.x - tw * 0.5 - 8;
+        const by = pt.y - 38;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(bx, by, tw + 16, 22, 6) : ctx.rect(bx, by, tw + 16, 22);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fef3c7';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, pt.x, by + 11);
+        ctx.restore();
+
+        if (age < 4.5) {
+          this.requestDraw();
+        }
+      }
+
+      // 2. Measure Tool Overlay (Distance & Polygon Area + Magnetic OSNAP)
+      const m = this.measure;
+      if (!m.active) return;
+
+      const pts = m.points;
+      const stats = this.getMeasureStats();
+      ctx.save();
+
+      if (pts.length >= 3 && m.mode === 'area') {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+        ctx.beginPath();
+        const p0 = this.worldToScreen(pts[0].x, pts[0].y);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < pts.length; i++) {
+          const pi = this.worldToScreen(pts[i].x, pts[i].y);
+          ctx.lineTo(pi.x, pi.y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      if (pts.length >= 2) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([7, 4]);
+        ctx.beginPath();
+        const p0 = this.worldToScreen(pts[0].x, pts[0].y);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < pts.length; i++) {
+          const pi = this.worldToScreen(pts[i].x, pts[i].y);
+          ctx.lineTo(pi.x, pi.y);
+        }
+        if (m.mode === 'area' && pts.length >= 3) ctx.closePath();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Segment length badges
+        const segTotal = (m.mode === 'area' && pts.length >= 3) ? pts.length : pts.length - 1;
+        for (let i = 0; i < segTotal; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          const sa = this.worldToScreen(a.x, a.y);
+          const sb = this.worldToScreen(b.x, b.y);
+          if (Math.hypot(sb.x - sa.x, sb.y - sa.y) < 38) continue;
+          const rawD = Math.hypot(b.x - a.x, b.y - a.y);
+          const dVal = stats.totalDist > 0
+            ? rawD * (stats.totalDist / Math.max(1e-12, pts.slice(1).reduce((acc, p, idx) => acc + Math.hypot(p.x - pts[idx].x, p.y - pts[idx].y), 0)))
+            : rawD;
+          const lbl = `${dVal >= 100 ? dVal.toFixed(1) : dVal.toFixed(2)} ${stats.unit}`;
+          const mx = (sa.x + sb.x) * 0.5;
+          const my = (sa.y + sb.y) * 0.5;
+          ctx.font = '600 11px "Segoe UI", Roboto, sans-serif';
+          const tw = ctx.measureText(lbl).width;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect ? ctx.roundRect(mx - tw * 0.5 - 6, my - 10, tw + 12, 20, 5) : ctx.rect(mx - tw * 0.5 - 6, my - 10, tw + 12, 20);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#e0f2fe';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(lbl, mx, my);
+        }
+      }
+
+      // Draw picked vertices with CAD OSNAP marker style
+      for (let i = 0; i < pts.length; i++) {
+        const sp = this.worldToScreen(pts[i].x, pts[i].y);
+        const snapped = pts[i].snapKind != null && pts[i].snapKind >= 0;
+        ctx.fillStyle = snapped ? '#22c55e' : '#38bdf8';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Number badge
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 10px "Segoe UI", Roboto, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(i + 1), sp.x, sp.y - 13);
+      }
+
+      // Magnetic OSNAP live reticle (Square = Endpoint, Triangle = Midpoint, Circle = Center)
+      if (m.hoverPt) {
+        const hp = this.worldToScreen(m.hoverPt.x, m.hoverPt.y);
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 2;
+        if (m.hoverPt.snapKind === 0) {
+          ctx.strokeRect(hp.x - 7, hp.y - 7, 14, 14);
+        } else if (m.hoverPt.snapKind === 1) {
+          ctx.beginPath();
+          ctx.moveTo(hp.x, hp.y - 8);
+          ctx.lineTo(hp.x + 7, hp.y + 6);
+          ctx.lineTo(hp.x - 7, hp.y + 6);
+          ctx.closePath();
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(hp.x, hp.y, 7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    requestDraw() {
+      if (this._dirty) return;
+      this._dirty = true;
+      this._rafId = requestAnimationFrame(() => {
+        this._dirty = false;
+        this.renderNow();
+      });
+    }
+
+    renderNow() {
+      const ctx = this.ctx;
+      const dpr = this.dpr;
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = this.isDark ? '#101419' : '#f8fafc';
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+
+      if (!this.layout) {
+        ctx.restore();
+        return;
+      }
+
+      if (this.backingDirty) {
+        this.rebuildBacking();
+      }
+
+      // Subtle CAD origin grid crosshair when zoomed in
+      const b = this.backingBounds;
+      if (this.isInteracting && b && this.layout.segCount > 3500) {
+        // 120 FPS instant blit from offscreen backing cache during pinch/pan!
+        const x0 = (b.minX - this.camX) * this.zoom + this.viewW * 0.5 - 8 * (this.zoom / this.backingScale);
+        const y0 = this.viewH * 0.5 - (b.maxY - this.camY) * this.zoom - 8 * (this.zoom / this.backingScale);
+        const dw = b.cw * (this.zoom / this.backingScale);
+        const dh = b.ch * (this.zoom / this.backingScale);
+        ctx.drawImage(this.backing, x0, y0, dw, dh);
+      } else {
+        // Crisp live spatial-grid vector render!
+        const halfW = (this.viewW * 0.5) / this.zoom;
+        const halfH = (this.viewH * 0.5) / this.zoom;
+        const vMinX = this.camX - halfW;
+        const vMaxX = this.camX + halfW;
+        const vMinY = this.camY - halfH;
+        const vMaxY = this.camY + halfH;
+        const ox = this.viewW * 0.5 - this.camX * this.zoom;
+        const oy = this.viewH * 0.5 + this.camY * this.zoom;
+
+        this._drawFills(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy);
+        this._drawViewportSegments(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy);
+        this._drawTexts(ctx, vMinX, vMinY, vMaxX, vMaxY, this.zoom, ox, oy, 2600);
+      }
+
+      this._drawOverlays(ctx);
+      ctx.restore();
+    }
+  }
+
+  root.CadRenderer = CadRenderer;
+})(typeof globalThis !== 'undefined' ? globalThis : self);

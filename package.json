@@ -1,0 +1,14 @@
+{
+  "name": "fastplandwg",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FastPlanDWG — Lightweight 60 FPS Offline Android DWG & DXF CAD Viewer powered by GNU LibreDWG",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "prepare:android": "node scripts/prepare-android.js",
+    "test": "node tests/fastplandwg.test.js"
+  },
+  "dependencies": {
+    "@mlightcad/libredwg-web": "latest"
+  }
+}

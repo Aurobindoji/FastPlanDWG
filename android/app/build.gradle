@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.fastplandwg.viewer'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'com.fastplandwg.viewer'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = file('../fastplandwg-release.jks')
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv('FPDWG_KS_PASS') ?: 'fastplandwg2026'
+                keyAlias System.getenv('FPDWG_KEY_ALIAS') ?: 'fastplandwg'
+                keyPassword System.getenv('FPDWG_KEY_PASS') ?: 'fastplandwg2026'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            def ksFile = file('../fastplandwg-release.jks')
+            if (ksFile.exists()) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        // Keep .wasm compressed inside APK ZIP (~70% smaller APK); WebView streams via AssetManager
+        noCompress 'js', 'css', 'html'
+    }
+}
+
+dependencies {
+}
