@@ -19,6 +19,11 @@
       drawerInfo: 'ड्रॉइंग जानकारी',
       drawerRotate: 'नक्शा घुमाएँ (360°)',
       aboutApp: 'ऐप के बारे में',
+      shareApp: 'ऐप शेयर करें',
+      shareTitle: 'शेयर करें',
+      shareDoc: 'यह ड्रॉइंग शेयर करें',
+      shareAppApk: 'FastPlanDWG ऐप (APK) शेयर करें',
+      shareCancel: 'रद्द करें',
       aboutDesc: 'हल्का 60 FPS ऑफ़लाइन AutoCAD .dwg व .dxf व्यूअर — लेयर्स, माप (OSNAP), टेक्स्ट सर्च, 360° रोटेशन और डार्क/पेपर थीम के साथ।',
       aboutTrust: '100% ऑफ़लाइन • शून्य ट्रैकिंग • शून्य विज्ञापन',
       otherAppsHdr: 'अन्य ऐप्स भी देखें — पूर्ण ऑफ़लाइन, शून्य ट्रैकिंग, शून्य विज्ञापन',
@@ -59,6 +64,8 @@
       busyWasm: 'LibreDWG इंजन तैयार हो रहा है…',
       busyParsing: (fmt) => `${fmt} ड्रॉइंग पढ़ी जा रही है…`,
       busyBuilding: '60 FPS कैनवास तैयार हो रहा है…',
+      busyCached: 'सहेजी हुई ड्रॉइंग खुल रही है…',
+      cachedTag: 'सहेजी कॉपी से तुरंत',
       tapToMeasure: 'मापने के लिए कैनवास पर 2+ बिंदु टैप करें',
       tapMoreArea: 'क्षेत्रफल के लिए कम से कम 3 बिंदु चुनें',
       distLabel: (d, seg, u) => `कुल: ${d} ${u}` + (seg ? ` (अंतिम: ${seg} ${u})` : ''),
@@ -86,6 +93,11 @@
       drawerInfo: 'Drawing Info',
       drawerRotate: 'Rotate Map (360°)',
       aboutApp: 'About App',
+      shareApp: 'Share App',
+      shareTitle: 'Share',
+      shareDoc: 'Share this drawing',
+      shareAppApk: 'Share FastPlanDWG app (APK)',
+      shareCancel: 'Cancel',
       aboutDesc: 'Lightweight 60 FPS offline AutoCAD .dwg & .dxf viewer with layers, OSNAP measure, text search, 360° rotation, and Dark/Paper themes.',
       aboutTrust: 'Full Offline • Zero Telemetry Tracking • Zero Ads',
       otherAppsHdr: 'Check out other apps — Full Offline, Zero Telemetry Tracking, Zero Ads',
@@ -126,6 +138,8 @@
       busyWasm: 'Initializing LibreDWG engine…',
       busyParsing: (fmt) => `Parsing ${fmt} drawing…`,
       busyBuilding: 'Building 60 FPS spatial scene…',
+      busyCached: 'Opening saved drawing…',
+      cachedTag: 'instant from saved copy',
       tapToMeasure: 'Tap 2+ points on canvas to measure',
       tapMoreArea: 'Pick at least 3 points for area',
       distLabel: (d, seg, u) => `Total: ${d} ${u}` + (seg ? ` (Last: ${seg} ${u})` : ''),
@@ -213,6 +227,11 @@
     $('mDrawerRotLbl').textContent = t('drawerRotate');
     $('mDrawerSecTitle').textContent = t('recentTitle');
     $('mAboutLbl').textContent = t('aboutApp');
+    $('mShareAppLbl').textContent = t('shareApp');
+    $('mShareTitle').textContent = t('shareTitle');
+    $('mShareDocLbl').textContent = t('shareDoc');
+    $('mShareAppSheetLbl').textContent = t('shareAppApk');
+    $('mShareCancel').textContent = t('shareCancel');
     $('mAboutDesc').textContent = t('aboutDesc');
     $('mAboutTrust').textContent = t('aboutTrust');
     $('mOtherAppsHdr').textContent = t('otherAppsHdr');
@@ -304,11 +323,26 @@
     setBusy(true, isDxf ? t('busyParsing', 'DXF') : t('busyWasm'));
 
     try {
-      const scene = await window.DwgLoader.parseDrawing(buffer, currentFileName, (stage, fmt) => {
-        if (stage === 'wasm') setBusy(true, t('busyWasm'));
-        else if (stage === 'parsing') setBusy(true, t('busyParsing', fmt || 'DWG'));
-        else if (stage === 'building') setBusy(true, t('busyBuilding'));
-      });
+      // Same file opened before? Use its saved scene and skip the slow LibreDWG convert step.
+      // (Hash first: the buffer is handed over to the parsing worker afterwards.)
+      const cache = window.SceneCache;
+      const appVer = (bridge && typeof bridge.getAppVersion === 'function') ? bridge.getAppVersion() : 'web';
+      const cacheKey = cache ? await cache.keyFor(buffer, appVer) : null;
+      let scene = cacheKey ? await cache.get(cacheKey) : null;
+      const fromCache = Boolean(scene);
+      if (scene) {
+        setBusy(true, t('busyCached'));
+        scene.meta = Object.assign({}, scene.meta, { fileName: currentFileName });
+      } else {
+        scene = await window.DwgLoader.parseDrawing(buffer, currentFileName, (stage, fmt) => {
+          if (stage === 'wasm') setBusy(true, t('busyWasm'));
+          else if (stage === 'parsing') setBusy(true, t('busyParsing', fmt || 'DWG'));
+          else if (stage === 'building') setBusy(true, t('busyBuilding'));
+        });
+        // Store now, before the viewer changes anything in the scene (IndexedDB copies it at once)
+        if (cacheKey) cache.put(cacheKey, scene).catch(() => {});
+      }
+      window.__fpDwgLastOpen = { fromCache, ms: 0 };
 
       fmtEl.textContent = scene.meta.format;
       fmtEl.classList.toggle('dxf', scene.meta.format === 'DXF');
@@ -321,7 +355,7 @@
       refreshRecentsUI();
 
       setBusy(false);
-      showToast(t('loadedToast', renderer.layout.segCount, scene.layers.length));
+      showToast(t('loadedToast', renderer.layout.segCount, scene.layers.length) + (fromCache ? ` • ${t('cachedTag')}` : ''));
     } catch (err) {
       setBusy(false);
       showToast(t('errOpen', (err && err.message) ? err.message : String(err)));
@@ -610,13 +644,28 @@
   $('mBtnSearchPrev').addEventListener('click', () => focusSearchHit(searchIdx - 1));
 
   // Share Button
+  // Share button: choose "this drawing" or "the app itself (APK)"
+  function shareAppApk() {
+    if (bridge && typeof bridge.shareAppApk === 'function') bridge.shareAppApk();
+    else showToast('FastPlanDWG');
+  }
+  function closeShare() { $('mShareSheet').classList.add('hidden'); }
   $('mBtnShare').addEventListener('click', () => {
+    $('mShareDoc').classList.toggle('hidden', !(currentFileId && bridge && typeof bridge.shareFile === 'function'));
+    $('mShareSheet').classList.remove('hidden');
+  });
+  $('mShareDoc').addEventListener('click', () => {
+    closeShare();
     if (bridge && typeof bridge.shareFile === 'function' && currentFileId) {
       bridge.shareFile(currentFileId, currentFileName);
     } else {
       showToast(currentFileName || 'FastPlanDWG');
     }
   });
+  $('mShareApp').addEventListener('click', () => { closeShare(); shareAppApk(); });
+  $('mShareCancel').addEventListener('click', closeShare);
+  $('mShareSheet').addEventListener('click', (ev) => { if (ev.target === $('mShareSheet')) closeShare(); });
+  $('mBtnShareApp').addEventListener('click', () => { closeDrawer(); shareAppApk(); });
 
   // =========================================================================
   // Layers Bottom Sheet
@@ -939,7 +988,7 @@
     $('mAboutDesc').textContent = t('aboutDesc');
     $('mAboutTrust').textContent = t('aboutTrust');
     $('mOtherAppsHdr').textContent = t('otherAppsHdr');
-    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.7';
+    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.8';
     $('mAboutVer').textContent = ver;
     const list = $('mOtherAppsList');
     list.innerHTML = '';
@@ -1254,6 +1303,7 @@
   window.__fpDwgHandleAndroidBack = function () {
     if (!$('mAboutSheet').classList.contains('hidden')) { $('mAboutSheet').classList.add('hidden'); return 'handled'; }
     if (!$('mUpdateSheet').classList.contains('hidden')) { $('mUpdateSheet').classList.add('hidden'); return 'handled'; }
+    if (!$('mShareSheet').classList.contains('hidden')) { $('mShareSheet').classList.add('hidden'); return 'handled'; }
     if (!$('mInfoSheet').classList.contains('hidden')) { $('mInfoSheet').classList.add('hidden'); return 'handled'; }
     if (!$('mLayersSheet').classList.contains('hidden')) { closeLayersSheet(); return 'handled'; }
     if (!$('mLayoutSheet').classList.contains('hidden')) { closeLayoutSheet(); return 'handled'; }

@@ -1318,3 +1318,7 @@ html, body {
 .m-other-name { font-size: 13px; font-weight: 800; color: #f8fafc; }
 .m-other-desc { font-size: 11.5px; color: #94a3b8; line-height: 1.35; margin-top: 2px; }
 .m-other-arrow { font-size: 14px; font-weight: 800; color: var(--accent); flex-shrink: 0; }
+
+/* Share sheet: this drawing or the app (APK) */
+.m-share-opts { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 16px; }
+.m-share-opts .m-update-btn { width: 100%; }

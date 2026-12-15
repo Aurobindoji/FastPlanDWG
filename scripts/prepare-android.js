@@ -31,6 +31,7 @@ const srcFiles = [
   'src/cad_geometry.js',
   'src/dwg_worker.js',
   'src/dwg_loader.js',
+  'src/scene_cache.js',
   'src/cad_renderer.js',
   'src/mobile_app.js'
 ];
