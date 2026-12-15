@@ -14,7 +14,7 @@
   const MAX_ITEMS = 6;
   // Bump when cad_geometry.js builds scenes differently (e.g. g2 = Fit ignores far-away fills),
   // so scenes saved by an older build are never reused.
-  const GEOMETRY_VERSION = 'g3';   // g3: hatch islands kept as holes, paper-space viewports clipped
+  const GEOMETRY_VERSION = 'g4';   // g4: hatch ellipse / spline edges, grid over view bounds (g3: islands, clipped viewports)
   let dbPromise = null;
 
   function openDb() {

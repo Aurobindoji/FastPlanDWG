@@ -318,10 +318,10 @@
       const g = this.layout.grid;
       const wPt = this.screenToWorld(screenX, screenY);
       const worldR = (pxRadius || 24) / this.zoom;
-      const c0 = Math.max(0, Math.floor((wPt.x - worldR - g.minX) * g.invX));
-      const c1 = Math.min(g.N - 1, Math.floor((wPt.x + worldR - g.minX) * g.invX));
-      const r0 = Math.max(0, Math.floor((wPt.y - worldR - g.minY) * g.invY));
-      const r1 = Math.min(g.N - 1, Math.floor((wPt.y + worldR - g.minY) * g.invY));
+      const c0 = Math.max(0, Math.min(g.N - 1, Math.floor((wPt.x - worldR - g.minX) * g.invX)));
+      const c1 = Math.min(g.N - 1, Math.max(0, Math.floor((wPt.x + worldR - g.minX) * g.invX)));
+      const r0 = Math.max(0, Math.min(g.N - 1, Math.floor((wPt.y - worldR - g.minY) * g.invY)));
+      const r1 = Math.min(g.N - 1, Math.max(0, Math.floor((wPt.y + worldR - g.minY) * g.invY)));
 
       const sc = this.layout.snapCoords;
       const sk = this.layout.snapKind;
@@ -433,10 +433,10 @@
       const g = this.layout && this.layout.grid;
       if (!g) return 1;
       const { vMinX, vMaxX, vMinY, vMaxY } = this._getWorldViewportBounds();
-      const c0 = Math.max(0, Math.floor((vMinX - g.minX) * g.invX));
-      const c1 = Math.min(g.N - 1, Math.floor((vMaxX - g.minX) * g.invX));
-      const r0 = Math.max(0, Math.floor((vMinY - g.minY) * g.invY));
-      const r1 = Math.min(g.N - 1, Math.floor((vMaxY - g.minY) * g.invY));
+      const c0 = Math.max(0, Math.min(g.N - 1, Math.floor((vMinX - g.minX) * g.invX)));
+      const c1 = Math.min(g.N - 1, Math.max(0, Math.floor((vMaxX - g.minX) * g.invX)));
+      const r0 = Math.max(0, Math.min(g.N - 1, Math.floor((vMinY - g.minY) * g.invY)));
+      const r1 = Math.min(g.N - 1, Math.max(0, Math.floor((vMaxY - g.minY) * g.invY)));
       return ((c1 - c0 + 1) * (r1 - r0 + 1)) / (g.N * g.N);
     }
 
@@ -623,10 +623,10 @@
       const count = lo.circCount || 0;
       if (!g || !count || !g.circBuckets) return;
 
-      const c0 = Math.max(0, Math.floor((vMinX - g.minX) * g.invX));
-      const c1 = Math.min(g.N - 1, Math.floor((vMaxX - g.minX) * g.invX));
-      const r0 = Math.max(0, Math.floor((vMinY - g.minY) * g.invY));
-      const r1 = Math.min(g.N - 1, Math.floor((vMaxY - g.minY) * g.invY));
+      const c0 = Math.max(0, Math.min(g.N - 1, Math.floor((vMinX - g.minX) * g.invX)));
+      const c1 = Math.min(g.N - 1, Math.max(0, Math.floor((vMaxX - g.minX) * g.invX)));
+      const r0 = Math.max(0, Math.min(g.N - 1, Math.floor((vMinY - g.minY) * g.invY)));
+      const r1 = Math.min(g.N - 1, Math.max(0, Math.floor((vMaxY - g.minY) * g.invY)));
 
       this._curStamp++;
       if (this._curStamp >= 0xfffffffe) {
@@ -696,10 +696,10 @@
       const g = lo.grid;
       if (!g || !lo.segCount) return;
 
-      const c0 = Math.max(0, Math.floor((vMinX - g.minX) * g.invX));
-      const c1 = Math.min(g.N - 1, Math.floor((vMaxX - g.minX) * g.invX));
-      const r0 = Math.max(0, Math.floor((vMinY - g.minY) * g.invY));
-      const r1 = Math.min(g.N - 1, Math.floor((vMaxY - g.minY) * g.invY));
+      const c0 = Math.max(0, Math.min(g.N - 1, Math.floor((vMinX - g.minX) * g.invX)));
+      const c1 = Math.min(g.N - 1, Math.max(0, Math.floor((vMaxX - g.minX) * g.invX)));
+      const r0 = Math.max(0, Math.min(g.N - 1, Math.floor((vMinY - g.minY) * g.invY)));
+      const r1 = Math.min(g.N - 1, Math.max(0, Math.floor((vMaxY - g.minY) * g.invY)));
 
       this._curStamp++;
       if (this._curStamp >= 0xfffffffe) {
@@ -826,10 +826,10 @@
       const g = this.layout.grid;
       if (g && g.textBuckets && texts.length > 2000) {
         const margin = Math.max((vMaxX - vMinX) * 0.08, (vMaxY - vMinY) * 0.08);
-        const c0 = Math.max(0, Math.floor((vMinX - margin - g.minX) * g.invX));
-        const c1 = Math.min(g.N - 1, Math.floor((vMaxX + margin - g.minX) * g.invX));
-        const r0 = Math.max(0, Math.floor((vMinY - margin - g.minY) * g.invY));
-        const r1 = Math.min(g.N - 1, Math.floor((vMaxY + margin - g.minY) * g.invY));
+        const c0 = Math.max(0, Math.min(g.N - 1, Math.floor((vMinX - margin - g.minX) * g.invX)));
+        const c1 = Math.min(g.N - 1, Math.max(0, Math.floor((vMaxX + margin - g.minX) * g.invX)));
+        const r0 = Math.max(0, Math.min(g.N - 1, Math.floor((vMinY - margin - g.minY) * g.invY)));
+        const r1 = Math.min(g.N - 1, Math.max(0, Math.floor((vMaxY + margin - g.minY) * g.invY)));
         for (let r = r0; r <= r1 && drawn <= limit; r++) {
           const rowOff = r * g.N;
           for (let c = c0; c <= c1 && drawn <= limit; c++) {

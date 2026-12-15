@@ -232,7 +232,16 @@
             // 97 = source-object count that closes ONE path; the paths end after the last one or at 75
             else if (c === 75 || (c === 97 && e.boundaryPaths.length >= (e._pathCount || 1))) inHatchPaths = false;
           } else if (inHatchPaths && hatchEdgeMode && hatchEdges) {
-            if (c === 72) {
+            // 75 (hatch style) always follows the last path; 97 closes a path unless it is the fit-point
+            // count of a spline edge. Checked first, so a seed point (10/20 after 98) can never land in
+            // the last edge.
+            const splineFitCount = c === 97 && curEdgeType === 4 && curEdge && !curEdge._fitCountSeen;
+            if (splineFitCount) curEdge._fitCountSeen = true;
+            if (c === 75 || (c === 97 && !splineFitCount && e.boundaryPaths.length >= (e._pathCount || 1))) {
+              inHatchPaths = false;
+            } else if (c === 97 && !splineFitCount) {
+              curEdge = null; curEdgeType = 0;   // this path is complete; the next one starts with 92
+            } else if (c === 72) {
               curEdgeType = parseInt(v, 10) || 0;
               curEdge = { type: curEdgeType };
               hatchEdges.edges.push(curEdge);
@@ -248,8 +257,22 @@
               else if (c === 50) curEdge.startAngle = num * Math.PI / 180;
               else if (c === 51) curEdge.endAngle = num * Math.PI / 180;
               else if (c === 73) curEdge.isCCW = parseInt(v, 10) !== 0;
-            } else if (c === 75 || (c === 97 && e.boundaryPaths.length >= (e._pathCount || 1))) {
-              inHatchPaths = false;
+            } else if (curEdge && curEdgeType === 3) {
+              // Elliptic arc edge: centre, major-axis end point (relative), minor/major ratio, angles
+              if (c === 10) { curEdge.center = curEdge.center || { x: 0, y: 0 }; curEdge.center.x = num; }
+              else if (c === 20) { curEdge.center = curEdge.center || { x: 0, y: 0 }; curEdge.center.y = num; }
+              else if (c === 11) { curEdge.majorAxis = curEdge.majorAxis || { x: 0, y: 0 }; curEdge.majorAxis.x = num; }
+              else if (c === 21) { curEdge.majorAxis = curEdge.majorAxis || { x: 0, y: 0 }; curEdge.majorAxis.y = num; }
+              else if (c === 40) curEdge.axisRatio = num;
+              else if (c === 50) curEdge.startAngle = num * Math.PI / 180;
+              else if (c === 51) curEdge.endAngle = num * Math.PI / 180;
+              else if (c === 73) curEdge.isCCW = parseInt(v, 10) !== 0;
+            } else if (curEdge && curEdgeType === 4) {
+              // Spline edge: control points (10/20) and fit points (11/21) are kept
+              if (c === 10) { curEdge.ctrl = curEdge.ctrl || []; curEdge._p = { x: num, y: 0 }; curEdge.ctrl.push(curEdge._p); }
+              else if (c === 20 && curEdge._p) curEdge._p.y = num;
+              else if (c === 11) { curEdge.fit = curEdge.fit || []; curEdge._f = { x: num, y: 0 }; curEdge.fit.push(curEdge._f); }
+              else if (c === 21 && curEdge._f) curEdge._f.y = num;
             }
           }
         }

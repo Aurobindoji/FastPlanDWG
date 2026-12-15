@@ -677,6 +677,29 @@
                     flat.push((ed.center.x || 0) + ed.radius * Math.cos(ang), (ed.center.y || 0) + ed.radius * Math.sin(ang));
                   }
                 }
+                else if (ed.type === 3 && ed.center && (ed.majorAxis || ed.end)) {
+                  // Elliptic arc: P = C + cos(t) * Major + sin(t) * Minor (Minor = ratio * Major turned 90 deg)
+                  // (DXF reader: majorAxis / axisRatio; LibreDWG: end / lengthOfMinorAxis = the same ratio)
+                  const maj = ed.majorAxis || ed.end;
+                  const mx = maj.x || 0, my = maj.y || 0;
+                  const ratio = Number(ed.axisRatio != null ? ed.axisRatio : ed.lengthOfMinorAxis) || 1;
+                  const nx = -my * ratio, ny = mx * ratio;
+                  let a1 = ed.startAngle || 0, a2 = ed.endAngle != null ? ed.endAngle : Math.PI * 2;
+                  let sw = ed.isCCW === false ? (a1 - a2) : (a2 - a1);
+                  while (sw <= 0) sw += Math.PI * 2;
+                  const dir = ed.isCCW === false ? -1 : 1;
+                  const st = Math.max(8, Math.min(48, Math.ceil(sw / (Math.PI / 20))));
+                  for (let i = 0; i <= st; i++) {
+                    const t = a1 + dir * sw * (i / st);
+                    const ct = Math.cos(t), stt = Math.sin(t);
+                    flat.push((ed.center.x || 0) + ct * mx + stt * nx, (ed.center.y || 0) + ct * my + stt * ny);
+                  }
+                } else if (ed.type === 4) {
+                  // Spline: fit points lie on the curve; otherwise the control polygon is a close outline
+                  const fitPts = ed.fit || ed.fitDatum, ctrlPts = ed.ctrl || ed.controlPoints;
+                  const pts = (fitPts && fitPts.length >= 2) ? fitPts : (ctrlPts || []);
+                  for (const p of pts) flat.push(p.x || 0, p.y || 0);
+                }
               }
             }
             if (flat.length >= 6) {
@@ -1032,7 +1055,15 @@
 
   // Build O(1) uniform spatial grid index for a Layout Scene (runs fast on main thread or worker)
   function buildSpatialIndex(layout) {
-    const b = layout.fullBounds;
+    // Grid over the main drawing area (view bounds + 10 %), not the full bounds: one stray object far
+    // away would squeeze the whole drawing into a few cells. Things outside land in the edge cells.
+    const fb = layout.fullBounds;
+    const vb = layout.viewBounds || fb;
+    const padX = (vb.maxX - vb.minX) * 0.1, padY = (vb.maxY - vb.minY) * 0.1;
+    const b = {
+      minX: Math.max(fb.minX, vb.minX - padX), maxX: Math.min(fb.maxX, vb.maxX + padX),
+      minY: Math.max(fb.minY, vb.minY - padY), maxY: Math.min(fb.maxY, vb.maxY + padY)
+    };
     const minX = b.minX, minY = b.minY;
     const spanX = Math.max(1e-6, b.maxX - minX);
     const spanY = Math.max(1e-6, b.maxY - minY);

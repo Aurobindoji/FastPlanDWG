@@ -221,6 +221,46 @@ async function main() {
     assert.ok(!paper.texts.some((t) => t.text === 'FAR'), 'text outside the viewport is not shown');
   });
 
+  // Test 7: one far-away object does not squeeze the spatial grid
+  await runTest('7. Spatial grid ignores far-away outliers', async () => {
+    const ents = [];
+    for (let i = 0; i < 400; i++) ents.push({ type: 'LINE', layer: '0', startPoint: { x: i, y: 0 }, endPoint: { x: i, y: 100 } });
+    ents.push({ type: 'LINE', layer: '0', startPoint: { x: 1e6, y: 1e6 }, endPoint: { x: 1e6 + 1, y: 1e6 } });
+    const lay = CadGeometry.buildSceneSet({ entities: ents }, { fileName: 'o.dxf', format: 'DXF' }).layouts[0];
+    const grid = CadGeometry.buildSpatialIndex(lay);
+    const cellW = 1 / grid.invX;
+    assert.ok(cellW < 20, `grid cells must fit the drawing, got cell width ${cellW}`);
+    let total = 0;
+    for (const b of grid.segBuckets) if (b) total += b.length;
+    assert.ok(total + grid.largeSegs.length >= 401, 'every segment is still indexed (outlier in an edge cell)');
+  });
+
+  // Test 8: hatch edges — elliptic arc and spline are kept; a seed point does not move the last arc
+  await runTest('8. Hatch ellipse / spline edges and seed point', async () => {
+    const dxf = [
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'HATCH', '8', 'H', '70', '1', '91', '1',
+      '92', '1', '93', '3',
+      '72', '1', '10', '0', '20', '0', '11', '10', '21', '0',
+      '72', '3', '10', '10', '20', '5', '11', '0', '21', '-5', '40', '0.5', '50', '0', '51', '180', '73', '1',
+      '72', '2', '10', '5', '20', '5', '40', '5', '50', '90', '51', '270', '73', '1',
+      '97', '0',
+      '75', '0', '76', '1', '98', '1', '10', '999', '20', '999',
+      '0', 'ENDSEC', '0', 'EOF'
+    ].join('\n');
+    const db = DxfParser.parseDxfString(dxf);
+    const h = db.entities.find((e) => e.type === 'HATCH');
+    const edges = h.boundaryPaths[0].edges;
+    assert.strictEqual(edges.length, 3);
+    assert.strictEqual(edges[1].type, 3);
+    assert.strictEqual(edges[2].center.x, 5, 'the seed point must not overwrite the arc centre');
+    const model = CadGeometry.buildSceneSet(db, { fileName: 'e.dxf', format: 'DXF' }).layouts[0];
+    assert.strictEqual(model.fills.length, 1);
+    assert.ok(model.fills[0].pts.length / 2 > 20, 'ellipse + arc are tessellated');
+    const xs = []; for (let i = 0; i < model.fills[0].pts.length; i += 2) xs.push(model.fills[0].pts[i]);
+    assert.ok(Math.max(...xs) < 20, 'no point from the seed (999)');
+  });
+
   console.log(`\nSummary: ${passed}/${passed + failed} tests passed.`);
   if (failed > 0) process.exit(1);
 }

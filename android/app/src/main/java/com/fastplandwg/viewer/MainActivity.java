@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     private volatile boolean launchedWithFile = false;
     private final AtomicInteger fileSeq = new AtomicInteger(1);
     private final ConcurrentHashMap<String, Uri> fileUris = new ConcurrentHashMap<>();
+    private final java.util.concurrent.ExecutorService recentIo = java.util.concurrent.Executors.newSingleThreadExecutor();
     private final List<PendingFile> pendingQueue = new ArrayList<>();
 
     private static class PendingFile {
@@ -204,7 +205,7 @@ public class MainActivity extends Activity {
 
         handleIncomingIntent(getIntent(), true);
         webView.clearCache(true);
-        webView.loadUrl(APP_ORIGIN + "/index.html?v=14");
+        webView.loadUrl(APP_ORIGIN + "/index.html?v=15");
     }
 
     @Override
@@ -344,7 +345,15 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void saveRecentItem(String uriStr, String name, long size, String localFile) {
+    // Same entry: same URI, or the same file reached through a new URI (same name AND same size).
+    // A different drawing that only shares the name keeps its own entry.
+    private static boolean sameRecent(JSONObject it, String uriStr, String name, long size) {
+        if (uriStr.equals(it.optString("uri"))) return true;
+        long oldSize = it.optLong("size", -1);
+        return name.equals(it.optString("name")) && size > 0 && oldSize == size;
+    }
+
+    private synchronized void saveRecentItem(String uriStr, String name, long size, String localFile) {
         try {
             SharedPreferences sp = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             JSONArray oldArr = new JSONArray(sp.getString(KEY_RECENTS, "[]"));
@@ -354,7 +363,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < oldArr.length(); i++) {
                 JSONObject it = oldArr.optJSONObject(i);
                 if (it == null) continue;
-                if (uriStr.equals(it.optString("uri")) || name.equals(it.optString("name"))) {
+                if (sameRecent(it, uriStr, name, size)) {
                     if (preservedLocal == null || preservedLocal.isEmpty()) {
                         preservedLocal = it.optString("localFile", "");
                     }
@@ -371,7 +380,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < oldArr.length() && nextArr.length() < 25; i++) {
                 JSONObject it = oldArr.optJSONObject(i);
                 if (it == null) continue;
-                if (uriStr.equals(it.optString("uri")) || name.equals(it.optString("name"))) continue;
+                if (sameRecent(it, uriStr, name, size)) continue;
                 nextArr.put(it);
             }
             sp.edit().putString(KEY_RECENTS, nextArr.toString()).apply();
@@ -638,7 +647,8 @@ public class MainActivity extends Activity {
         public void openRecentFile(String uriStr) {
             if (uriStr == null || uriStr.trim().isEmpty()) return;
             if (!uriStr.startsWith("content://")) return;   // never open file:// or other schemes from the page
-            runOnUiThread(() -> {
+            // Provider I/O (a cloud or slow file provider can block for seconds) runs off the UI thread
+            recentIo.execute(() -> {
                 String savedLocal = "";
                 String savedName = "";
                 try {
@@ -676,8 +686,10 @@ public class MainActivity extends Activity {
                     }
                 }
 
-                Toast.makeText(MainActivity.this, "यह फ़ाइल हटाई या बदली जा चुकी है — कृपया दोबारा चुनें", Toast.LENGTH_SHORT).show();
-                pickFile();
+                runOnUiThread(() -> {
+                    Toast.makeText(MainActivity.this, "यह फ़ाइल हटाई या बदली जा चुकी है — कृपया दोबारा चुनें", Toast.LENGTH_SHORT).show();
+                    pickFile();
+                });
             });
         }
 
@@ -711,7 +723,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception ex) {
-                return "1.0.13";
+                return "1.0.14";
             }
         }
 

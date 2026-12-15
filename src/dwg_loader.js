@@ -84,16 +84,16 @@
     }
     return new Promise((resolve, reject) => {
       const jobId = seq++;
-      // Keep a cheap slice backup only if worker fails to init on first load
-      const backupBuffer = seq === 2 ? arrayBuffer.slice(0) : null;
-      pending.set(jobId, { resolve, reject, onProgress, backupBuffer: backupBuffer || arrayBuffer, fileName });
+      // The buffer is transferred (and emptied) when posted: every job keeps its own copy until it
+      // ends, so a crashed worker can hand ANY job to the main thread, not only the first one
+      const backupBuffer = arrayBuffer.slice(0);
+      pending.set(jobId, { resolve, reject, onProgress, backupBuffer, fileName });
       try {
-        const toSend = backupBuffer ? arrayBuffer : arrayBuffer;
-        w.postMessage({ jobId, buffer: toSend, fileName }, [toSend]);
+        w.postMessage({ jobId, buffer: arrayBuffer, fileName }, [arrayBuffer]);
       } catch (ex) {
         pending.delete(jobId);
         workerFailed = true;
-        parseOnMainThread(backupBuffer || arrayBuffer, fileName, onProgress).then(resolve, reject);
+        parseOnMainThread(backupBuffer, fileName, onProgress).then(resolve, reject);
       }
     });
   }
