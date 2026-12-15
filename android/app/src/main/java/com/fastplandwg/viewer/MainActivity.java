@@ -86,8 +86,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // Change the launcher icon only while the app is in the background (festival icons).
+        FestivalIcon.apply(getApplicationContext());
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        FestivalIcon.scheduleNext(getApplicationContext());
         clearOldUpdateFiles();
 
         FrameLayout root = new FrameLayout(this);
@@ -189,7 +197,7 @@ public class MainActivity extends Activity {
 
         handleIncomingIntent(getIntent(), true);
         webView.clearCache(true);
-        webView.loadUrl(APP_ORIGIN + "/index.html?v=11");
+        webView.loadUrl(APP_ORIGIN + "/index.html?v=12");
     }
 
     @Override
@@ -695,7 +703,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception ex) {
-                return "1.0.10";
+                return "1.0.11";
             }
         }
 
