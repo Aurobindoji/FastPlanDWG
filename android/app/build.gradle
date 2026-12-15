@@ -11,18 +11,33 @@ android {
         applicationId 'com.fastplandwg.viewer'
         minSdk 24
         targetSdk 36
-        versionCode 7
-        versionName '1.0.6'
+        versionCode 8
+        versionName '1.0.7'
     }
+
+    // Release signing: the keystore and its passwords never live in the repo.
+    // Put them in android/keystore.properties (git-ignored):
+    //   storeFile=fastplandwg-release.jks
+    //   storePassword=...
+    //   keyAlias=...
+    //   keyPassword=...
+    // or set FPDWG_KS_FILE / FPDWG_KS_PASS / FPDWG_KEY_ALIAS / FPDWG_KEY_PASS.
+    // Without them the release APK is signed with the debug key.
+    def ksProps = new Properties()
+    def ksPropsFile = rootProject.file('keystore.properties')
+    if (ksPropsFile.exists()) ksPropsFile.withInputStream { ksProps.load(it) }
+    def ksVal = { String prop, String env -> System.getenv(env) ?: ksProps.getProperty(prop) }
+    def ksPath = ksVal('storeFile', 'FPDWG_KS_FILE')
+    def ksFile = ksPath ? rootProject.file(ksPath) : null
+    def hasReleaseKey = ksFile != null && ksFile.exists() && ksVal('storePassword', 'FPDWG_KS_PASS') && ksVal('keyAlias', 'FPDWG_KEY_ALIAS') && ksVal('keyPassword', 'FPDWG_KEY_PASS')
 
     signingConfigs {
         release {
-            def ksFile = file('../fastplandwg-release.jks')
-            if (ksFile.exists()) {
+            if (hasReleaseKey) {
                 storeFile ksFile
-                storePassword System.getenv('FPDWG_KS_PASS') ?: 'fastplandwg2026'
-                keyAlias System.getenv('FPDWG_KEY_ALIAS') ?: 'fastplandwg'
-                keyPassword System.getenv('FPDWG_KEY_PASS') ?: 'fastplandwg2026'
+                storePassword ksVal('storePassword', 'FPDWG_KS_PASS')
+                keyAlias ksVal('keyAlias', 'FPDWG_KEY_ALIAS')
+                keyPassword ksVal('keyPassword', 'FPDWG_KEY_PASS')
             }
         }
     }
@@ -31,10 +46,10 @@ android {
         release {
             minifyEnabled false
             shrinkResources false
-            def ksFile = file('../fastplandwg-release.jks')
-            if (ksFile.exists()) {
+            if (hasReleaseKey) {
                 signingConfig signingConfigs.release
             } else {
+                logger.warn('FastPlanDWG: no release keystore settings found, signing release APK with the debug key')
                 signingConfig signingConfigs.debug
             }
         }

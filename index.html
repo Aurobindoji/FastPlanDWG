@@ -68,7 +68,7 @@
     <div class="m-splash-spacer"></div>
     <div class="m-splash-foot">
       <div class="m-splash-bar"><span></span></div>
-      <div class="m-splash-ver">v1.0.6</div>
+      <div class="m-splash-ver">v1.0.7</div>
     </div>
   </div>
 
@@ -79,6 +79,9 @@
     <!-- Clean Professional Home / Empty State -->
     <div id="mHome" class="m-home hidden">
       <div class="m-home-hdr">
+        <button id="mHomeMenu" class="m-icon-btn" type="button" aria-label="Menu">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
         <span class="logo-dwg">DWG</span>
         <h1>FastPlanDWG</h1>
         <button id="mHomeLangBtn" class="m-lang-pill" type="button">हिन्दी / EN</button>
@@ -257,7 +260,7 @@
       <button id="mBtnUpdate" class="m-update-btn" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
         <span id="mUpdateLbl">अपडेट जाँचें</span>
-        <span id="mUpdateVer" class="m-update-ver">v1.0.6</span>
+        <span id="mUpdateVer" class="m-update-ver">v1.0.7</span>
       </button>
       <div class="m-lang-row">
         <span id="mLangLabel" class="m-lang-lbl">भाषा</span>
@@ -321,9 +324,13 @@
     <div class="m-modal-card">
       <h3 id="mUpdTitle">ऐप अपडेट</h3>
       <div id="mUpdBody" class="m-upd-body"></div>
+      <div id="mUpdProg" class="m-upd-prog hidden">
+        <div class="m-upd-bar"><i id="mUpdBarFill"></i></div>
+        <div id="mUpdStatus" class="m-upd-status"></div>
+      </div>
       <div class="m-modal-actions">
         <button id="mUpdClose" class="m-btn-ghost" type="button">बंद करें</button>
-        <button id="mUpdDownload" class="m-btn-primary hidden" type="button">डाउनलोड APK</button>
+        <button id="mUpdDownload" class="m-btn-primary hidden" type="button">अपडेट करें</button>
       </div>
     </div>
   </div>
@@ -335,7 +342,7 @@
         <span class="logo-dwg">DWG</span>
         <div>
           <h3 id="mAboutTitle" style="margin:0">FastPlanDWG</h3>
-          <div id="mAboutVer" class="m-about-ver">v1.0.6</div>
+          <div id="mAboutVer" class="m-about-ver">v1.0.7</div>
         </div>
       </div>
       <div id="mAboutDesc" class="m-about-desc"></div>

@@ -42,7 +42,14 @@
       infoTitle: 'ड्रॉइंग जानकारी',
       ok: 'ठीक है',
       close: 'बंद करें',
-      downloadApk: 'डाउनलोड APK',
+      downloadApk: 'अपडेट करें',
+      updDownloading: 'अपडेट डाउनलोड हो रहा है…',
+      updVerifying: 'फ़ाइल की जाँच हो रही है…',
+      updInstaller: 'इंस्टॉल स्क्रीन खुल गई है — वहाँ "इंस्टॉल" दबाएँ।',
+      updPermission: 'एक बार की अनुमति: खुली स्क्रीन में "Always allow" चुनें (पुराने Android पर "इस स्रोत से अनुमति दें" चालू करें), फिर Back दबाकर लौटें।',
+      updDenied: 'अनुमति नहीं मिली, इसलिए अपडेट इंस्टॉल नहीं हुआ। "फिर कोशिश करें" दबाकर "Always allow" चुनें।',
+      updFailed: 'अपडेट नहीं हो सका: ',
+      updRetry: 'फिर कोशिश करें',
       updTitle: 'ऐप अपडेट',
       updChecking: 'GitHub पर नया अपडेट जाँचा जा रहा है…',
       updLatest: (v) => `आपका ऐप नवीनतम संस्करण (v${v}) पर है।`,
@@ -102,7 +109,14 @@
       infoTitle: 'Drawing Info',
       ok: 'OK',
       close: 'Close',
-      downloadApk: 'Download APK',
+      downloadApk: 'Update now',
+      updDownloading: 'Downloading update…',
+      updVerifying: 'Checking the file…',
+      updInstaller: 'Install screen opened — tap "Install" there.',
+      updPermission: 'One-time permission: choose "Always allow" on the opened screen (older Android: turn on "Allow from this source"), then press Back.',
+      updDenied: 'Permission not given, so the update was not installed. Tap "Try again" and choose "Always allow".',
+      updFailed: 'Update failed: ',
+      updRetry: 'Try again',
       updTitle: 'App Update',
       updChecking: 'Checking GitHub for the latest release…',
       updLatest: (v) => `You are already on the latest version (v${v}).`,
@@ -511,6 +525,7 @@
   }
 
   $('mBtnMenu').addEventListener('click', openDrawer);
+  if ($('mHomeMenu')) $('mHomeMenu').addEventListener('click', openDrawer);
   $('mBtnDrawerClose').addEventListener('click', closeDrawer);
   $('mDrawerBackdrop').addEventListener('click', closeDrawer);
   $('mBtnDrawerOpen').addEventListener('click', triggerPickFile);
@@ -924,7 +939,7 @@
     $('mAboutDesc').textContent = t('aboutDesc');
     $('mAboutTrust').textContent = t('aboutTrust');
     $('mOtherAppsHdr').textContent = t('otherAppsHdr');
-    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.6';
+    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.7';
     $('mAboutVer').textContent = ver;
     const list = $('mOtherAppsList');
     list.innerHTML = '';
@@ -953,6 +968,8 @@
     closeDrawer();
     latestUpdateDownloadUrl = '';
     $('mUpdDownload').classList.add('hidden');
+    $('mUpdProg').classList.add('hidden');
+    updReady();
     $('mUpdateSheet').classList.remove('hidden');
     if (bridge && typeof bridge.checkForUpdates === 'function') {
       $('mUpdBody').textContent = t('updChecking');
@@ -962,7 +979,41 @@
     }
   });
   $('mUpdClose').addEventListener('click', () => $('mUpdateSheet').classList.add('hidden'));
+  // In-app update: download + verify in the app, then the Android installer (falls back to the browser)
+  let updInApp = false;
+  function updUi(pct, text, isErr) {
+    $('mUpdProg').classList.remove('hidden');
+    const bar = $('mUpdBarFill').parentElement;
+    bar.classList.toggle('indeterminate', pct < 0);
+    if (pct >= 0) $('mUpdBarFill').style.width = `${pct}%`;
+    $('mUpdStatus').textContent = text;
+    $('mUpdStatus').classList.toggle('err', Boolean(isErr));
+  }
+  function updReady(label) {
+    $('mUpdDownload').disabled = false;
+    $('mUpdDownload').textContent = label || t('downloadApk');
+  }
+  // Native side reports: download (pct) -> verify -> permission? -> installer, or error / denied
+  window.__fpDwgOnUpdateProgress = function (jsonStr) {
+    let st;
+    try { st = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr; } catch (_) { return; }
+    if (!st) return;
+    $('mUpdateSheet').classList.remove('hidden');
+    if (st.phase === 'download') updUi(st.pct >= 0 ? st.pct : -1, `${t('updDownloading')} ${st.pct >= 0 ? st.pct + '%' : ''}`);
+    else if (st.phase === 'verify') updUi(100, t('updVerifying'));
+    else if (st.phase === 'permission') updUi(100, t('updPermission'));
+    else if (st.phase === 'installer') { updUi(100, t('updInstaller')); updReady(); }
+    else if (st.phase === 'denied') { updUi(100, t('updDenied'), true); updReady(t('updRetry')); }
+    else if (st.phase === 'error') { updUi(0, `${t('updFailed')}${st.error || ''}`, true); updReady(t('updRetry')); }
+  };
   $('mUpdDownload').addEventListener('click', () => {
+    if (updInApp && bridge && typeof bridge.downloadAndInstallUpdate === 'function') {
+      if (bridge.downloadAndInstallUpdate()) {
+        $('mUpdDownload').disabled = true;
+        updUi(0, t('updDownloading'));
+      }
+      return;
+    }
     if (latestUpdateDownloadUrl && bridge && typeof bridge.openExternalUrl === 'function') {
       bridge.openExternalUrl(latestUpdateDownloadUrl);
     }
@@ -990,6 +1041,7 @@
       if (compareSemver(tag, cur) > 0) {
         $('mUpdBody').textContent = t('updAvailable', cur, tag);
         latestUpdateDownloadUrl = res.downloadUrl || res.releaseUrl || '';
+        updInApp = Boolean(res.inApp);
         if (latestUpdateDownloadUrl) $('mUpdDownload').classList.remove('hidden');
       } else {
         $('mUpdBody').textContent = t('updLatest', cur);
@@ -1208,8 +1260,29 @@
     if ($('mDrawer').classList.contains('open')) { closeDrawer(); return 'handled'; }
     if (!$('mSearchRow').classList.contains('hidden')) { closeSearch(); return 'handled'; }
     if (renderer.measure.active) { setMeasureActive(false); return 'handled'; }
+    if (hasOpenedDoc) { closeDrawingToHome(); return 'handled'; }
     return 'exit';
   };
+
+  // Back with a drawing open: close it and show the Recent Files screen (also after Open With)
+  function closeDrawingToHome() {
+    hasOpenedDoc = false;
+    currentFileId = null;
+    currentFileName = '';
+    renderer.scene = null;
+    renderer.layout = null;   // renderNow() draws only the background when there is no layout
+    renderer.searchHighlight = null;
+    renderer.requestDraw();
+    setBusy(false);
+    $('mTopBar').classList.add('hidden');
+    $('mBottomDock').classList.add('hidden');
+    $('mBtnDrawerInfo').classList.add('hidden');
+    $('mDrawerRotateCard').classList.add('hidden');
+    if ($('mCompassPill')) $('mCompassPill').classList.add('hidden');
+    setChromeHidden(false);
+    refreshRecentsUI();
+    $('mHome').classList.remove('hidden');
+  }
 
   // =========================================================================
   // Startup Init

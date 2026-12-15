@@ -289,7 +289,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 16px 16px 12px;
+  padding: 16px 16px 12px 6px;
   border-bottom: 1px solid var(--border);
   background: rgba(11, 16, 24, 0.85);
 }
@@ -1089,6 +1089,16 @@ html, body {
   line-height: 1.5;
   margin-bottom: 16px;
 }
+/* In-app update download progress */
+.m-upd-prog { margin: -4px 0 16px; }
+.m-upd-prog.hidden { display: none; }
+.m-upd-bar { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.m-upd-bar i { display: block; height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #0ea5e9, #2563eb); transition: width 0.18s ease; }
+.m-upd-bar.indeterminate i { width: 35% !important; animation: mUpdSlide 1.1s ease-in-out infinite; }
+@keyframes mUpdSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+.m-upd-status { margin-top: 8px; font-size: 12px; line-height: 1.5; color: #cbd5e1; }
+.m-upd-status.err { color: #f87171; }
+.m-btn-primary:disabled { opacity: 0.5; }
 .m-modal-actions {
   display: flex;
   justify-content: flex-end;

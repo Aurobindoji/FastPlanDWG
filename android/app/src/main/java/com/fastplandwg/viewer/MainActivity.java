@@ -4,12 +4,14 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -18,6 +20,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
@@ -32,6 +35,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -48,6 +52,21 @@ public class MainActivity extends Activity {
     private static final String KEY_RECENTS = "recents_json";
 
     private WebView webView;
+
+
+    // In-app update: only the APK found by the last update check may be downloaded
+
+    private static final String UPDATE_URL_PREFIX = "https://github.com/Aurobindoji/FastPlanDWG/releases/download/";
+
+    private volatile String updApkUrl = null;
+
+    private volatile String updApkSha256 = null;   // lowercase hex from the release asset digest, if given
+
+    private volatile long updApkSize = -1;
+
+    private volatile boolean updBusy = false;
+
+    private volatile boolean updWaitingPermission = false;
     private volatile boolean jsReady = false;
     private volatile boolean launchedWithFile = false;
     private final AtomicInteger fileSeq = new AtomicInteger(1);
@@ -66,6 +85,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        clearOldUpdateFiles();
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#0b1018"));
@@ -103,6 +123,13 @@ public class MainActivity extends Activity {
         ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
         webView.addJavascriptInterface(new AndroidBridge(), "FastPlanDwgAndroid");
+
+        // Android 13+: with targetSdk 36, Android 16+ never calls onBackPressed() (predictive back),
+        // so Back must be handled through OnBackInvokedDispatcher or it simply closes the app.
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -159,7 +186,7 @@ public class MainActivity extends Activity {
 
         handleIncomingIntent(getIntent(), true);
         webView.clearCache(true);
-        webView.loadUrl(APP_ORIGIN + "/index.html?v=7");
+        webView.loadUrl(APP_ORIGIN + "/index.html?v=8");
     }
 
     @Override
@@ -378,17 +405,180 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null) {
-            webView.evaluateJavascript(
-                    "(window.__fpDwgHandleAndroidBack ? window.__fpDwgHandleAndroidBack() : 'exit')",
-                    res -> {
-                        if (res == null || !res.contains("handled")) {
-                            runOnUiThread(MainActivity.super::onBackPressed);
-                        }
+        handleBack();
+    }
+
+    // Back: the page closes sheets / drawer / search / measure, then the open drawing (-> Recent Files).
+    // Only on the Recent Files screen does Back leave the app (to the background, like Android does).
+    private void handleBack() {
+        if (webView == null) {
+            moveTaskToBack(true);
+            return;
+        }
+        webView.evaluateJavascript(
+                "(window.__fpDwgHandleAndroidBack ? window.__fpDwgHandleAndroidBack() : 'exit')",
+                res -> {
+                    if (res == null || !res.contains("handled")) {
+                        runOnUiThread(() -> moveTaskToBack(true));
                     }
-            );
-        } else {
-            super.onBackPressed();
+                }
+        );
+    }
+
+    // ---- In-app update (download -> verify -> system installer) ----
+
+    private void clearOldUpdateFiles() {
+        try {
+            File dir = new File(getCacheDir(), UpdateApkProvider.DIR);
+            File[] files = dir.listFiles();
+            if (files != null) for (File f : files) f.delete();
+        } catch (Exception ignored) {}
+    }
+
+    private void sendUpdateState(String phase, int pct, String error) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("phase", phase);
+            if (pct >= 0) o.put("pct", pct);
+            if (error != null) o.put("error", error);
+            final String payload = o.toString();
+            runOnUiThread(() -> {
+                if (webView != null) {
+                    webView.evaluateJavascript("window.__fpDwgOnUpdateProgress && window.__fpDwgOnUpdateProgress(" + JSONObject.quote(payload) + ");", null);
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private long installedVersionCode() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+        } catch (Exception ex) {
+            return 0;
+        }
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder sb = new StringBuilder(b.length * 2);
+        for (byte x : b) sb.append(String.format("%02x", x & 0xff));
+        return sb.toString();
+    }
+
+    private void runUpdateDownload() {
+        HttpURLConnection conn = null;
+        File out = UpdateApkProvider.apkFile(this);
+        try {
+            String urlStr = updApkUrl;
+            if (urlStr == null || !urlStr.startsWith(UPDATE_URL_PREFIX) || !urlStr.toLowerCase().endsWith(".apk")) {
+                throw new Exception("No update file");
+            }
+            File dir = out.getParentFile();
+            if (dir != null && !dir.exists()) dir.mkdirs();
+            clearOldUpdateFiles();
+
+            sendUpdateState("download", 0, null);
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("User-Agent", "FastPlanPDF-Android/" + installedVersionCode());
+            int code = conn.getResponseCode();
+            if (code != 200) throw new Exception("HTTP " + code);
+            if (!conn.getURL().getProtocol().equals("https")) throw new Exception("Insecure redirect");
+            long total = conn.getContentLengthLong();
+            if (total <= 0) total = updApkSize;
+
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            long done = 0;
+            int lastPct = -1;
+            try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(out)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    fos.write(buf, 0, n);
+                    md.update(buf, 0, n);
+                    done += n;
+                    if (done > 200L * 1024 * 1024) throw new Exception("File too large");
+                    if (total > 0) {
+                        int pct = (int) Math.min(100, (done * 100) / total);
+                        if (pct != lastPct) { lastPct = pct; sendUpdateState("download", pct, null); }
+                    }
+                }
+            }
+
+            sendUpdateState("verify", -1, null);
+            if (updApkSize > 0 && done != updApkSize) throw new Exception("Size mismatch");
+            String sha = updApkSha256;
+            if (sha != null && !sha.isEmpty() && !sha.equalsIgnoreCase(hex(md.digest()))) {
+                throw new Exception("Checksum mismatch");
+            }
+            PackageInfo pi = getPackageManager().getPackageArchiveInfo(out.getAbsolutePath(), 0);
+            if (pi == null || !getPackageName().equals(pi.packageName)) throw new Exception("Not a FastPlanDWG APK");
+            long newCode = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            if (newCode <= installedVersionCode()) throw new Exception("Already up to date");
+
+            runOnUiThread(this::installDownloadedUpdate);
+        } catch (Exception ex) {
+            try { out.delete(); } catch (Exception ignored) {}
+            updBusy = false;
+            sendUpdateState("error", -1, ex.getMessage() != null ? ex.getMessage() : "Download failed");
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    // Runs on the UI thread
+    private void installDownloadedUpdate() {
+        File f = UpdateApkProvider.apkFile(this);
+        if (!f.isFile()) {
+            updBusy = false;
+            sendUpdateState("error", -1, "Update file missing");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            // One-time Android permission: "Allow from this source"
+            updWaitingPermission = true;
+            sendUpdateState("permission", -1, null);
+            try {
+                Intent s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                startActivity(s);
+            } catch (Exception ex) {
+                updWaitingPermission = false;
+                updBusy = false;
+                sendUpdateState("error", -1, "Cannot open permission screen");
+            }
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(UpdateApkProvider.buildUri(this), "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            sendUpdateState("installer", -1, null);
+            // Step aside: the installer dialog is translucent, and Android kills this app when the
+            // update lands. If our screen stayed visible behind the dialog, Android would restart
+            // it on its own before the user taps "Done" / "Open". Moving our task back avoids that.
+            moveTaskToBack(true);
+        } catch (Exception ex) {
+            sendUpdateState("error", -1, "Cannot open installer");
+        } finally {
+            updBusy = false;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (updWaitingPermission) {
+            updWaitingPermission = false;
+            if (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) {
+                installDownloadedUpdate();
+            } else {
+                updBusy = false;
+                sendUpdateState("denied", -1, null);
+            }
         }
     }
 
@@ -496,7 +686,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception ex) {
-                return "1.0.6";
+                return "1.0.7";
             }
         }
 
@@ -540,6 +730,7 @@ public class MainActivity extends Activity {
                     String tag = rel.optString("tag_name", "v" + curVer);
                     String htmlUrl = rel.optString("html_url", "https://github.com/Aurobindoji/FastPlanDWG/releases");
                     String apkUrl = htmlUrl;
+                    String apkUpdated = "";
                     JSONArray assets = rel.optJSONArray("assets");
                     if (assets != null) {
                         for (int i = 0; i < assets.length(); i++) {
@@ -548,6 +739,11 @@ public class MainActivity extends Activity {
                             String nm = a.optString("name", "").toLowerCase();
                             if (nm.endsWith(".apk")) {
                                 apkUrl = a.optString("browser_download_url", htmlUrl);
+                                apkUpdated = a.optString("updated_at", "");
+                                String dg = a.optString("digest", "");
+                                updApkUrl = apkUrl;
+                                updApkSha256 = dg.startsWith("sha256:") ? dg.substring(7).toLowerCase() : null;
+                                updApkSize = a.optLong("size", -1);
                                 break;
                             }
                         }
@@ -556,6 +752,8 @@ public class MainActivity extends Activity {
                     res.put("tag", tag);
                     res.put("downloadUrl", apkUrl);
                     res.put("releaseUrl", htmlUrl);
+                    res.put("updatedAt", apkUpdated);
+                    res.put("inApp", updApkUrl != null && updApkUrl.startsWith(UPDATE_URL_PREFIX));
                 } catch (Exception ex) {
                     try {
                         res.put("ok", false);
@@ -571,6 +769,14 @@ public class MainActivity extends Activity {
                     }
                 });
             }).start();
+        }
+
+        @JavascriptInterface
+        public boolean downloadAndInstallUpdate() {
+            if (updBusy || updApkUrl == null) return false;
+            updBusy = true;
+            new Thread(MainActivity.this::runUpdateDownload).start();
+            return true;
         }
 
         @JavascriptInterface

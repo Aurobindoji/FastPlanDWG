@@ -6,6 +6,7 @@ android/build/
 android/app/build/
 android/local.properties
 android/*.jks
+android/keystore.properties
 android/app/src/main/assets/www/
 *.log
 .DS_Store
