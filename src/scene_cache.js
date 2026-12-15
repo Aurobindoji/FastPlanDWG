@@ -14,7 +14,7 @@
   const MAX_ITEMS = 6;
   // Bump when cad_geometry.js builds scenes differently (e.g. g2 = Fit ignores far-away fills),
   // so scenes saved by an older build are never reused.
-  const GEOMETRY_VERSION = 'g2';
+  const GEOMETRY_VERSION = 'g3';   // g3: hatch islands kept as holes, paper-space viewports clipped
   let dbPromise = null;
 
   function openDb() {
@@ -68,22 +68,17 @@
   }
 
   // Must be called BEFORE the scene is changed by the viewer (IndexedDB copies it right away)
+  // Resolves as soon as IndexedDB has taken its copy of the scene (so the caller may then change
+  // it); writing to disk and pruning old scenes go on in the background.
   async function put(key, scene) {
     if (!key || !scene) return;
     const db = await openDb();
     if (!db) return;
-    await new Promise((resolve) => {
-      try {
-        const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put({ key, savedAt: Date.now(), scene });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-        tx.onabort = () => resolve();
-      } catch (_) {
-        resolve();
-      }
-    });
-    await prune(db);
+    try {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put({ key, savedAt: Date.now(), scene });   // structured clone happens here
+      tx.oncomplete = () => { prune(db).catch(() => {}); };
+    } catch (_) {}
   }
 
   // Keep only the newest MAX_ITEMS scenes

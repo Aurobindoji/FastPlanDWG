@@ -487,12 +487,25 @@
         ctx.globalAlpha = f.alpha || 0.5;
         ctx.fillStyle = cols[f.colorIdx] || '#ffffff';
         ctx.beginPath();
-        ctx.moveTo(pts[0] * zoom + ox, oy - pts[1] * zoom);
-        for (let k = 2; k < pts.length; k += 2) {
-          ctx.lineTo(pts[k] * zoom + ox, oy - pts[k + 1] * zoom);
+        const rings = f.rings;
+        if (rings && rings.length > 1) {
+          // Hatch with islands: every ring is a sub-path, even-odd keeps the inner rings empty
+          for (let r = 0; r < rings.length; r++) {
+            const st = rings[r], en = r + 1 < rings.length ? rings[r + 1] : pts.length;
+            if (en - st < 6) continue;
+            ctx.moveTo(pts[st] * zoom + ox, oy - pts[st + 1] * zoom);
+            for (let k = st + 2; k < en; k += 2) ctx.lineTo(pts[k] * zoom + ox, oy - pts[k + 1] * zoom);
+            ctx.closePath();
+          }
+          ctx.fill('evenodd');
+        } else {
+          ctx.moveTo(pts[0] * zoom + ox, oy - pts[1] * zoom);
+          for (let k = 2; k < pts.length; k += 2) {
+            ctx.lineTo(pts[k] * zoom + ox, oy - pts[k + 1] * zoom);
+          }
+          ctx.closePath();
+          ctx.fill();
         }
-        ctx.closePath();
-        ctx.fill();
         ctx.restore();
       }
     }

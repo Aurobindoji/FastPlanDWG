@@ -344,9 +344,82 @@
       const MAX_SNAPS = 400000;
       let totalEntities = 0;
 
+      // Paper-space viewport being filled with model space: everything is cut to its frame
+      let clipRect = null;   // { x0, y0, x1, y1 } in output coordinates
+
+      // Liang-Barsky: the part of a segment inside clipRect, or null
+      function clipSegment(x1, y1, x2, y2) {
+        const c = clipRect;
+        const dx = x2 - x1, dy = y2 - y1;
+        let t0 = 0, t1 = 1;
+        const p = [-dx, dx, -dy, dy];
+        const q = [x1 - c.x0, c.x1 - x1, y1 - c.y0, c.y1 - y1];
+        for (let i = 0; i < 4; i++) {
+          if (Math.abs(p[i]) < 1e-15) { if (q[i] < 0) return null; continue; }
+          const r = q[i] / p[i];
+          if (p[i] < 0) { if (r > t1) return null; if (r > t0) t0 = r; }
+          else { if (r < t0) return null; if (r < t1) t1 = r; }
+        }
+        return [x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy];
+      }
+
+      // Sutherland-Hodgman against clipRect for one ring of flat [x, y, ...] points
+      function clipRing(pts) {
+        let poly = [];
+        for (let i = 0; i < pts.length; i += 2) poly.push([pts[i], pts[i + 1]]);
+        const c = clipRect;
+        const edges = [
+          (p) => p[0] >= c.x0, (p) => p[0] <= c.x1, (p) => p[1] >= c.y0, (p) => p[1] <= c.y1
+        ];
+        const cut = [
+          (a, b) => { const t = (c.x0 - a[0]) / (b[0] - a[0]); return [c.x0, a[1] + t * (b[1] - a[1])]; },
+          (a, b) => { const t = (c.x1 - a[0]) / (b[0] - a[0]); return [c.x1, a[1] + t * (b[1] - a[1])]; },
+          (a, b) => { const t = (c.y0 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), c.y0]; },
+          (a, b) => { const t = (c.y1 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), c.y1]; }
+        ];
+        for (let e = 0; e < 4 && poly.length; e++) {
+          const inside = edges[e], out = [];
+          for (let i = 0; i < poly.length; i++) {
+            const a = poly[i], b = poly[(i + 1) % poly.length];
+            const ia = inside(a), ib = inside(b);
+            if (ia) out.push(a);
+            if (ia !== ib) out.push(cut[e](a, b));
+          }
+          poly = out;
+        }
+        if (poly.length < 3) return null;
+        const res = new Float64Array(poly.length * 2);
+        poly.forEach((p, i) => { res[i * 2] = p[0]; res[i * 2 + 1] = p[1]; });
+        return res;
+      }
+
+      function addFill(f) {
+        if (!clipRect) { fills.push(f); return; }
+        const starts = f.rings ? Array.from(f.rings) : [0];
+        const parts = [];
+        starts.forEach((st, k) => {
+          const en = k + 1 < starts.length ? starts[k + 1] : f.pts.length;
+          const r = clipRing(f.pts.subarray(st, en));
+          if (r) parts.push(r);
+        });
+        if (!parts.length) return;
+        if (parts.length === 1) { fills.push({ pts: parts[0], layerIdx: f.layerIdx, colorIdx: f.colorIdx, alpha: f.alpha }); return; }
+        let total = 0;
+        for (const r of parts) total += r.length;
+        const pts = new Float64Array(total), rings = new Uint32Array(parts.length);
+        let o = 0;
+        parts.forEach((r, k) => { rings[k] = o; pts.set(r, o); o += r.length; });
+        fills.push({ pts, rings, layerIdx: f.layerIdx, colorIdx: f.colorIdx, alpha: f.alpha });
+      }
+
       function pushSeg(x1, y1, x2, y2, layerIdx, colorIdx, dash, width, addSnap) {
         if (segLayer.len >= MAX_SEGS) return;
         if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) return;
+        if (clipRect) {
+          const cs = clipSegment(x1, y1, x2, y2);
+          if (!cs) return;
+          x1 = cs[0]; y1 = cs[1]; x2 = cs[2]; y2 = cs[3];
+        }
         segs.push4(x1, y1, x2, y2);
         segLayer.push(layerIdx);
         segColor.push(colorIdx);
@@ -416,6 +489,7 @@
         const wx = txX(mat, lx, ly);
         const wy = txY(mat, lx, ly);
         if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
+        if (clipRect && (wx < clipRect.x0 || wx > clipRect.x1 || wy < clipRect.y0 || wy > clipRect.y1)) return;
         const sc = matScale(mat);
         const h = Math.max(1e-4, Math.abs(Number(height) || 1) * sc);
         // Combined rotation in CAD CCW radians
@@ -496,6 +570,13 @@
             const tcy = txY(mat, lx, ly);
             const tr = r * ((sx + sy) * 0.5 || 1);
             if (Number.isFinite(tcx) && Number.isFinite(tcy) && Number.isFinite(tr) && tr > 1e-9) {
+              if (clipRect && !(tcx - tr >= clipRect.x0 && tcx + tr <= clipRect.x1 && tcy - tr >= clipRect.y0 && tcy + tr <= clipRect.y1)) {
+                // Not wholly inside the viewport: draw it as segments, which are clipped
+                if (tcx + tr >= clipRect.x0 && tcx - tr <= clipRect.x1 && tcy + tr >= clipRect.y0 && tcy - tr <= clipRect.y1) {
+                  pushArc(c.x || 0, c.y || 0, r, 0, Math.PI * 2, mat, layerIdx, colorIdx, dash, mirrorOCS, false);
+                }
+                return;
+              }
               circCoords.push3(tcx, tcy, tr);
               circLayer.push(layerIdx);
               circColor.push(colorIdx);
@@ -561,11 +642,13 @@
           if (type === '3DFACE') {
             pushPolylinePts(Array.from(pts), ID_MAT, true, layerIdx, colorIdx, dash, 0, true);
           } else {
-            fills.push({ pts, layerIdx, colorIdx, alpha: 0.92 });
+            addFill({ pts, layerIdx, colorIdx, alpha: 0.92 });
           }
         } else if (type === 'HATCH') {
           const paths = ent.boundaryPaths || [];
           const isSolid = Number(ent.solidFill) === 1;
+          // All rings of a solid hatch become ONE fill drawn even-odd, so islands stay holes
+          const ringPts = [];
           for (const bp of paths) {
             const flat = [];
             if (bp.vertices && bp.vertices.length >= 2) {
@@ -603,11 +686,22 @@
                   pts[i] = txX(mat, flat[i], flat[i + 1]);
                   pts[i + 1] = txY(mat, flat[i], flat[i + 1]);
                 }
-                fills.push({ pts, layerIdx, colorIdx, alpha: 0.42 });
+                ringPts.push(pts);
               } else {
                 pushPolylinePts(flat, mat, true, layerIdx, colorIdx, dash, 0, true);
               }
             }
+          }
+          if (ringPts.length === 1) {
+            addFill({ pts: ringPts[0], layerIdx, colorIdx, alpha: 0.42 });
+          } else if (ringPts.length > 1) {
+            let total = 0;
+            for (const r of ringPts) total += r.length;
+            const pts = new Float64Array(total);
+            const rings = new Uint32Array(ringPts.length);   // start index of each ring in pts
+            let o = 0;
+            ringPts.forEach((r, k) => { rings[k] = o; pts.set(r, o); o += r.length; });
+            addFill({ pts, rings, layerIdx, colorIdx, alpha: 0.42 });
           }
         } else if (type === 'LEADER') {
           const vs = ent.vertices;
@@ -749,8 +843,16 @@
               vc.y - sc * (st * (dc.x || 0) + ct * (dc.y || 0))
             ];
             const comb = mulMat(mat, vpMat);
-            for (const me of modelEntitiesForViewports) {
-              processEntity(me, comb, -1, -1, -1, depth + 1, null);
+            const cx = [txX(mat, x0, y0), txX(mat, x1, y0), txX(mat, x1, y1), txX(mat, x0, y1)];
+            const cy = [txY(mat, x0, y0), txY(mat, x1, y0), txY(mat, x1, y1), txY(mat, x0, y1)];
+            const prevClip = clipRect;
+            clipRect = { x0: Math.min(...cx), y0: Math.min(...cy), x1: Math.max(...cx), y1: Math.max(...cy) };
+            try {
+              for (const me of modelEntitiesForViewports) {
+                processEntity(me, comb, -1, -1, -1, depth + 1, null);
+              }
+            } finally {
+              clipRect = prevClip;
             }
           }
         }

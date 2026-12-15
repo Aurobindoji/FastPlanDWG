@@ -208,7 +208,7 @@
         } else if (type === 'HATCH') {
           if (c === 2) e.patternName = v;
           else if (c === 70 && !inHatchPaths) e.solidFill = parseInt(v, 10) || 0;
-          else if (c === 91) { inHatchPaths = true; }
+          else if (c === 91) { inHatchPaths = true; e._pathCount = parseInt(v, 10) || 0; }
           else if (c === 92 && inHatchPaths) {
             const pFlag = parseInt(v, 10) || 0;
             hatchVert = null;
@@ -229,7 +229,8 @@
             else if (c === 10) { hatchVert = { x: num, y: 0, bulge: 0 }; hatchPoly.vertices.push(hatchVert); }
             else if (c === 20 && hatchVert) hatchVert.y = num;
             else if (c === 42 && hatchVert) hatchVert.bulge = num;
-            else if (c === 97 || c === 75) inHatchPaths = false;
+            // 97 = source-object count that closes ONE path; the paths end after the last one or at 75
+            else if (c === 75 || (c === 97 && e.boundaryPaths.length >= (e._pathCount || 1))) inHatchPaths = false;
           } else if (inHatchPaths && hatchEdgeMode && hatchEdges) {
             if (c === 72) {
               curEdgeType = parseInt(v, 10) || 0;
@@ -247,7 +248,7 @@
               else if (c === 50) curEdge.startAngle = num * Math.PI / 180;
               else if (c === 51) curEdge.endAngle = num * Math.PI / 180;
               else if (c === 73) curEdge.isCCW = parseInt(v, 10) !== 0;
-            } else if (c === 97 || c === 75) {
+            } else if (c === 75 || (c === 97 && e.boundaryPaths.length >= (e._pathCount || 1))) {
               inHatchPaths = false;
             }
           }

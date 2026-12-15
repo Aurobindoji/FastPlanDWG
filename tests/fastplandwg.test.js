@@ -178,6 +178,49 @@ async function main() {
     assert.ok(!/noCompress[^\n]*wasm/.test(gradle), '.wasm should remain ZIP-compressed in APK');
   });
 
+  // Test 6: hatch islands stay holes; paper-space viewports clip model space
+  await runTest('6. Hatch islands (even-odd rings) and viewport clipping', async () => {
+    const dxf = [
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'HATCH', '8', 'H', '70', '1', '91', '2',
+      '92', '2', '72', '0', '73', '1', '93', '4',
+      '10', '0', '20', '0', '10', '10', '20', '0', '10', '10', '20', '10', '10', '0', '20', '10', '97', '0',
+      '92', '2', '72', '0', '73', '1', '93', '4',
+      '10', '3', '20', '3', '10', '7', '20', '3', '10', '7', '20', '7', '10', '3', '20', '7', '97', '0',
+      '75', '0', '76', '1', '98', '0',
+      '0', 'ENDSEC', '0', 'EOF'
+    ].join('\n');
+    const db = DxfParser.parseDxfString(dxf);
+    const model = CadGeometry.buildSceneSet(db, { fileName: 'hatch.dxf', format: 'DXF' }).layouts[0];
+    assert.strictEqual(model.fills.length, 1, 'both rings of one hatch make one fill');
+    assert.ok(model.fills[0].rings && model.fills[0].rings.length === 2, 'the fill keeps two rings (outer + island)');
+
+    // Model: a long line, a circle crossing the frame, a text outside. Paper: one viewport 100 x 50 at (50, 25), scale 1.
+    const vpDb = {
+      entities: [
+        { type: 'LINE', layer: '0', startPoint: { x: -1000, y: 25 }, endPoint: { x: 1000, y: 25 } },
+        { type: 'CIRCLE', layer: '0', center: { x: 100, y: 25 }, radius: 10 },
+        { type: 'TEXT', layer: '0', startPoint: { x: 500, y: 25 }, textHeight: 2, text: 'FAR' }
+      ],
+      tables: { BLOCK_RECORD: { entries: [{ name: '*Paper_Space', entities: [
+        { type: 'VIEWPORT', layer: '0', viewportId: 2, status: 1, width: 100, height: 50, viewHeight: 50,
+          viewportCenter: { x: 50, y: 25 }, displayCenter: { x: 50, y: 25 } }
+      ] }] } }
+    };
+    const set = CadGeometry.buildSceneSet(vpDb, { fileName: 'vp.dwg', format: 'DWG' });
+    const paper = set.layouts[1];
+    assert.ok(paper, 'paper layout exists');
+    let minX = Infinity, maxX = -Infinity;
+    for (let i = 0; i < paper.segCount; i++) {
+      const j = i * 4;
+      minX = Math.min(minX, paper.segCoords[j], paper.segCoords[j + 2]);
+      maxX = Math.max(maxX, paper.segCoords[j], paper.segCoords[j + 2]);
+    }
+    assert.ok(minX >= -1e-6 && maxX <= 100 + 1e-6, `model space must stay inside the viewport frame, got x ${minX}..${maxX}`);
+    assert.strictEqual(paper.circCount, 0, 'a circle crossing the frame is drawn as clipped segments');
+    assert.ok(!paper.texts.some((t) => t.text === 'FAR'), 'text outside the viewport is not shown');
+  });
+
   console.log(`\nSummary: ${passed}/${passed + failed} tests passed.`);
   if (failed > 0) process.exit(1);
 }

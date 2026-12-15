@@ -306,7 +306,13 @@
   // =========================================================================
   // Opening DWG / DXF Drawings (Android Stream, File Input, or Built-in Demo)
   // =========================================================================
-  async function loadArrayBuffer(buffer, fileName, fileId) {
+  // Every open gets a token; a parse that finishes after another file was opened (or after Back
+  // to Home) is thrown away instead of replacing what is on screen
+  let loadSeq = 0;
+
+  async function loadArrayBuffer(buffer, fileName, fileId, token) {
+    const tok = token || ++loadSeq;
+    if (tok !== loadSeq) return;
     currentFileId = fileId || null;
     currentFileName = fileName || 'Drawing.dwg';
     showViewerUI();
@@ -328,19 +334,24 @@
       const cache = window.SceneCache;
       const appVer = (bridge && typeof bridge.getAppVersion === 'function') ? bridge.getAppVersion() : 'web';
       const cacheKey = cache ? await cache.keyFor(buffer, appVer) : null;
+      if (tok !== loadSeq) return;
       let scene = cacheKey ? await cache.get(cacheKey) : null;
+      if (tok !== loadSeq) return;
       const fromCache = Boolean(scene);
       if (scene) {
         setBusy(true, t('busyCached'));
         scene.meta = Object.assign({}, scene.meta, { fileName: currentFileName });
       } else {
         scene = await window.DwgLoader.parseDrawing(buffer, currentFileName, (stage, fmt) => {
+          if (tok !== loadSeq) return;
           if (stage === 'wasm') setBusy(true, t('busyWasm'));
           else if (stage === 'parsing') setBusy(true, t('busyParsing', fmt || 'DWG'));
           else if (stage === 'building') setBusy(true, t('busyBuilding'));
         });
-        // Store now, before the viewer changes anything in the scene (IndexedDB copies it at once)
-        if (cacheKey) cache.put(cacheKey, scene).catch(() => {});
+        if (tok !== loadSeq) return;
+        // Store before the viewer changes anything in the scene (put resolves once IndexedDB has its copy)
+        if (cacheKey) { try { await cache.put(cacheKey, scene); } catch (_) {} }
+        if (tok !== loadSeq) return;
       }
       window.__fpDwgLastOpen = { fromCache, ms: 0 };
 
@@ -357,6 +368,7 @@
       setBusy(false);
       showToast(t('loadedToast', renderer.layout.segCount, scene.layers.length) + (fromCache ? ` • ${t('cachedTag')}` : ''));
     } catch (err) {
+      if (tok !== loadSeq) return;
       setBusy(false);
       showToast(t('errOpen', (err && err.message) ? err.message : String(err)));
     }
@@ -364,14 +376,17 @@
 
   // Android Native Hook: called by MainActivity when user picks or opens a DWG/DXF
   window.__fpDwgOpenAndroidFile = async function (fileId, fileName) {
+    const tok = ++loadSeq;
     try {
       showViewerUI();
       setBusy(true, t('busyParsing', /\.dxf$/i.test(fileName) ? 'DXF' : 'DWG'));
       const resp = await fetch(`/dwg/${encodeURIComponent(fileId)}`, { cache: 'no-store' });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const buf = await resp.arrayBuffer();
-      await loadArrayBuffer(buf, fileName, fileId);
+      if (tok !== loadSeq) return;
+      await loadArrayBuffer(buf, fileName, fileId, tok);
     } catch (err) {
+      if (tok !== loadSeq) return;
       setBusy(false);
       showToast(t('errOpen', (err && err.message) ? err.message : String(err)));
     }
@@ -988,7 +1003,7 @@
     $('mAboutDesc').textContent = t('aboutDesc');
     $('mAboutTrust').textContent = t('aboutTrust');
     $('mOtherAppsHdr').textContent = t('otherAppsHdr');
-    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.12';
+    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.13';
     $('mAboutVer').textContent = ver;
     const list = $('mOtherAppsList');
     list.innerHTML = '';
@@ -1316,6 +1331,7 @@
 
   // Back with a drawing open: close it and show the Recent Files screen (also after Open With)
   function closeDrawingToHome() {
+    loadSeq++;   // a drawing still parsing must not appear behind the Home screen
     hasOpenedDoc = false;
     currentFileId = null;
     currentFileName = '';
