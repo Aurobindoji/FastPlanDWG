@@ -10,6 +10,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.WindowInsets;
@@ -187,7 +189,7 @@ public class MainActivity extends Activity {
 
         handleIncomingIntent(getIntent(), true);
         webView.clearCache(true);
-        webView.loadUrl(APP_ORIGIN + "/index.html?v=10");
+        webView.loadUrl(APP_ORIGIN + "/index.html?v=11");
     }
 
     @Override
@@ -479,13 +481,17 @@ public class MainActivity extends Activity {
             clearOldUpdateFiles();
 
             sendUpdateState("download", 0, null);
+            final long t0 = SystemClock.elapsedRealtime();
             URL url = new URL(urlStr);
             conn = (HttpURLConnection) url.openConnection();
             conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(15000);
+            // GitHub's download host has several addresses and one may not answer on some networks;
+            // a short per-address wait lets the next address be tried after ~4 s instead of 15 s.
+            conn.setConnectTimeout(4000);
             conn.setReadTimeout(20000);
-            conn.setRequestProperty("User-Agent", "FastPlanPDF-Android/" + installedVersionCode());
+            conn.setRequestProperty("User-Agent", "FastPlanDWG-Android/" + installedVersionCode());
             int code = conn.getResponseCode();
+            Log.i("FPUpdate", "response " + code + " from " + conn.getURL().getHost() + " after " + (SystemClock.elapsedRealtime() - t0) + " ms");
             if (code != 200) throw new Exception("HTTP " + code);
             if (!conn.getURL().getProtocol().equals("https")) throw new Exception("Insecure redirect");
             long total = conn.getContentLengthLong();
@@ -502,6 +508,7 @@ public class MainActivity extends Activity {
                     md.update(buf, 0, n);
                     done += n;
                     if (done > 200L * 1024 * 1024) throw new Exception("File too large");
+                    if (done == n) Log.i("FPUpdate", "first data after " + (SystemClock.elapsedRealtime() - t0) + " ms");
                     if (total > 0) {
                         int pct = (int) Math.min(100, (done * 100) / total);
                         if (pct != lastPct) { lastPct = pct; sendUpdateState("download", pct, null); }
@@ -509,6 +516,7 @@ public class MainActivity extends Activity {
                 }
             }
 
+            Log.i("FPUpdate", "downloaded " + done + " bytes in " + (SystemClock.elapsedRealtime() - t0) + " ms");
             sendUpdateState("verify", -1, null);
             if (updApkSize > 0 && done != updApkSize) throw new Exception("Size mismatch");
             String sha = updApkSha256;
@@ -687,7 +695,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception ex) {
-                return "1.0.9";
+                return "1.0.10";
             }
         }
 

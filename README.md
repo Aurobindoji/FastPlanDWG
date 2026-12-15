@@ -13,6 +13,7 @@ Ultra-lightweight (**2.61 MB**), **100% offline**, **60 FPS** Android CAD Viewer
 - **AutoCAD Dark & White Paper Themes (`🌙`):** Theme-adaptive 256-color AutoCAD ACI palette for high contrast in both dark blueprint mode and bright daylight paper mode.
 - **Clean Mobile Shell:** Cinematic blueprint splash screen, minimal auto-hiding top bar, floating glassmorphic bottom CAD dock, left `☰` drawer, Android *Open With* / *Share*, Recent Files (with `☰` menu on the Recent Files screen too), bilingual **हिन्दी / English** UI, and About.
 - **In-app updates** (v1.0.7): `☰` → Check for Updates downloads the new APK inside the app with a progress bar, checks it (SHA-256, size, package, version) and opens the Android installer. Android asks once to allow installs from this app (Android 17: choose "Always allow").
+- **Faster update start** (v1.0.10): the in-app update no longer waits up to 15 s when one download server address does not answer.
 - **Better Fit** (v1.0.9): opening a drawing fits it to its real lines and circles; a stray hatch or text far away no longer leaves the drawing small at the top.
 - **Instant re-open** (v1.0.8): a drawing opened before is kept in a local cache (newest 6), so opening the same file again skips parsing and shows it almost at once.
 - **Share app** (v1.0.8): the share button (and ☰ → Share App) can also send the app itself as an APK file.
