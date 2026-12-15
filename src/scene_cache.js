@@ -12,6 +12,9 @@
   const DB_NAME = 'fastplandwg-cache';
   const STORE = 'scenes';
   const MAX_ITEMS = 6;
+  // Bump when cad_geometry.js builds scenes differently (e.g. g2 = Fit ignores far-away fills),
+  // so scenes saved by an older build are never reused.
+  const GEOMETRY_VERSION = 'g2';
   let dbPromise = null;
 
   function openDb() {
@@ -42,7 +45,7 @@
       if (!root.crypto || !root.crypto.subtle) return null;
       const dig = await root.crypto.subtle.digest('SHA-256', buffer);
       const hex = Array.from(new Uint8Array(dig), (b) => b.toString(16).padStart(2, '0')).join('');
-      return `${appVersion || 'dev'}:${hex}`;
+      return `${appVersion || 'dev'}:${GEOMETRY_VERSION}:${hex}`;
     } catch (_) {
       return null;
     }

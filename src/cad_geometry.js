@@ -805,13 +805,35 @@
 
       const fullBounds = { minX, minY, maxX, maxY };
       let viewBounds = fullBounds;
+
+      // Lines + circles alone (no hatch fills / texts): one stray hatch far away (seen: a 201-point
+      // fill 29 km below a 12 km drawing) must not shrink the whole drawing on Fit.
+      let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;
+      for (let i = 0; i < segCount * 4; i += 4) {
+        const ax = segCoords[i], ay = segCoords[i + 1], bx = segCoords[i + 2], by = segCoords[i + 3];
+        if (ax < gx0) gx0 = ax; if (ax > gx1) gx1 = ax; if (bx < gx0) gx0 = bx; if (bx > gx1) gx1 = bx;
+        if (ay < gy0) gy0 = ay; if (ay > gy1) gy1 = ay; if (by < gy0) gy0 = by; if (by > gy1) gy1 = by;
+      }
+      for (let i = 0; i < circCount * 3; i += 3) {
+        const cx = circCoordsTyped[i], cy = circCoordsTyped[i + 1], r = circCoordsTyped[i + 2];
+        if (cx - r < gx0) gx0 = cx - r; if (cx + r > gx1) gx1 = cx + r;
+        if (cy - r < gy0) gy0 = cy - r; if (cy + r > gy1) gy1 = cy + r;
+      }
+      if (Number.isFinite(gx0) && gx1 - gx0 > 1e-6 && gy1 - gy0 > 1e-6) {
+        const gw = gx1 - gx0, gh = gy1 - gy0;
+        // Fills / texts may reach a little beyond the lines (title blocks, labels); far beyond = ignore for Fit
+        if ((maxX - minX) > gw * 1.3 || (maxY - minY) > gh * 1.3) {
+          viewBounds = { minX: gx0 - gw * 0.02, minY: gy0 - gh * 0.02, maxX: gx1 + gw * 0.02, maxY: gy1 + gh * 0.02 };
+        }
+      }
+
       if (xs.length >= 40) {
         xs.sort((a, b) => a - b);
         ys.sort((a, b) => a - b);
         const pLo = Math.floor(xs.length * 0.005);
         const pHi = Math.min(xs.length - 1, Math.ceil(xs.length * 0.995));
         const rx0 = xs[pLo], rx1 = xs[pHi], ry0 = ys[pLo], ry1 = ys[pHi];
-        const fullW = maxX - minX, fullH = maxY - minY;
+        const fullW = viewBounds.maxX - viewBounds.minX, fullH = viewBounds.maxY - viewBounds.minY;
         const robW = rx1 - rx0, robH = ry1 - ry0;
         // Only trim stray origin/far-away garbage if robust bbox is meaningfully tighter (>5x) and valid
         if (robW > 1e-4 && robH > 1e-4 && (fullW > robW * 5 || fullH > robH * 5)) {
