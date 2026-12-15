@@ -988,7 +988,7 @@
     $('mAboutDesc').textContent = t('aboutDesc');
     $('mAboutTrust').textContent = t('aboutTrust');
     $('mOtherAppsHdr').textContent = t('otherAppsHdr');
-    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.11';
+    const ver = (bridge && typeof bridge.getAppVersion === 'function') ? ('v' + bridge.getAppVersion()) : 'v1.0.12';
     $('mAboutVer').textContent = ver;
     const list = $('mOtherAppsList');
     list.innerHTML = '';
