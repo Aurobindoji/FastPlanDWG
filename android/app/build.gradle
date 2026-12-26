@@ -1,6 +1,11 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id 'com.android.application'
 }
+
+// package.json is the only place that holds the version.
+def app = new JsonSlurper().parse(new File(rootDir.parentFile, 'package.json'))
 
 android {
     namespace 'com.fastplandwg.viewer'
@@ -11,8 +16,8 @@ android {
         applicationId 'com.fastplandwg.viewer'
         minSdk 24
         targetSdk 36
-        versionCode 15
-        versionName '1.0.14'
+        versionCode app.androidVersionCode as int
+        versionName app.version as String
     }
 
     // Release signing: the keystore and its passwords never live in the repo.
@@ -49,7 +54,7 @@ android {
             if (hasReleaseKey) {
                 signingConfig signingConfigs.release
             } else {
-                logger.warn('FastPlanDWG: no release keystore settings found, signing release APK with the debug key')
+                logger.warn('FastPlanDWG: no release keystore settings found, signing release APK with the debug key. It cannot update an installed release.')
                 signingConfig signingConfigs.debug
             }
         }
@@ -64,10 +69,15 @@ android {
     }
 
     androidResources {
-        // Keep .wasm compressed inside APK ZIP (~70% smaller APK); WebView streams via AssetManager
+        // The big .wasm stays compressed (about 70 % smaller APK); small text files load faster stored.
         noCompress 'js', 'css', 'html'
     }
 }
 
-dependencies {
+// An APK without the web files would only show an empty screen.
+tasks.named('preBuild') {
+    def page = file('src/main/assets/www/index.html')
+    doFirst {
+        if (!page.exists()) throw new GradleException('Web files are missing. Run first: npm ci && npm run prepare:android')
+    }
 }

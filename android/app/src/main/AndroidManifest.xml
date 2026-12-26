@@ -1,27 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Only for "Check for updates"; the page itself has no network access. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Festival launcher icons -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="FastPlanDWG"
+        android:supportsRtl="false"
         android:theme="@style/AppTheme"
-        android:supportsRtl="false">
+        android:usesCleartextTraffic="false">
+
+        <!-- No page telemetry from the WebView to Google -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode">
+            android:windowSoftInputMode="adjustResize">
 
-            <!-- Open With: explicit DWG / DXF MIME types -->
+            <!-- Open with: known DWG / DXF types -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -30,6 +38,8 @@
                 <data android:mimeType="application/acad" />
                 <data android:mimeType="application/dwg" />
                 <data android:mimeType="application/x-dwg" />
+                <data android:mimeType="application/x-acad" />
+                <data android:mimeType="application/x-autocad" />
                 <data android:mimeType="application/autocad_dwg" />
                 <data android:mimeType="image/vnd.dwg" />
                 <data android:mimeType="image/x-dwg" />
@@ -39,7 +49,7 @@
                 <data android:mimeType="image/x-dxf" />
             </intent-filter>
 
-            <!-- Open With: .dwg / .dxf filename extension fallback for file managers & messaging apps -->
+            <!-- Open with: by file name, for apps that send no useful type -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -52,7 +62,9 @@
                 <data android:pathPattern=".*\\.dxf" />
                 <data android:pathPattern=".*\\.DXF" />
                 <data android:pathPattern=".*\\..*\\.dwg" />
+                <data android:pathPattern=".*\\..*\\.DWG" />
                 <data android:pathPattern=".*\\..*\\.dxf" />
+                <data android:pathPattern=".*\\..*\\.DXF" />
             </intent-filter>
 
             <!-- Share to FastPlanDWG -->
@@ -61,19 +73,25 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/acad" />
                 <data android:mimeType="application/dwg" />
+                <data android:mimeType="application/x-dwg" />
+                <data android:mimeType="application/x-autocad" />
                 <data android:mimeType="image/vnd.dwg" />
+                <data android:mimeType="image/x-dwg" />
                 <data android:mimeType="application/dxf" />
+                <data android:mimeType="application/x-dxf" />
+                <data android:mimeType="image/vnd.dxf" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
-        <!-- Launcher icons: the normal one + festival icons switched by FestivalIcon -->
+
+        <!-- Launcher entries: the normal icon and one per festival, switched by FestivalIcon -->
         <activity-alias
             android:name=".LauncherDefault"
-            android:targetActivity=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher"
-            android:enabled="true"
-            android:exported="true">
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -81,11 +99,11 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherHoli"
-            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
             android:icon="@mipmap/ic_launcher_holi"
             android:roundIcon="@mipmap/ic_launcher_holi"
-            android:enabled="false"
-            android:exported="true">
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -93,11 +111,11 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherDiwali"
-            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
             android:icon="@mipmap/ic_launcher_diwali"
             android:roundIcon="@mipmap/ic_launcher_diwali"
-            android:enabled="false"
-            android:exported="true">
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -105,11 +123,11 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherEid"
-            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
             android:icon="@mipmap/ic_launcher_eid"
             android:roundIcon="@mipmap/ic_launcher_eid"
-            android:enabled="false"
-            android:exported="true">
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -117,11 +135,11 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherChristmas"
-            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
             android:icon="@mipmap/ic_launcher_christmas"
             android:roundIcon="@mipmap/ic_launcher_christmas"
-            android:enabled="false"
-            android:exported="true">
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -129,20 +147,21 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherNewYear"
-            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
             android:icon="@mipmap/ic_launcher_newyear"
             android:roundIcon="@mipmap/ic_launcher_newyear"
-            android:enabled="false"
-            android:exported="true">
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
 
+        <!-- The system reaches it although it is not exported; other apps do not. -->
         <receiver
             android:name=".FestivalReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -151,18 +170,15 @@
             </intent-filter>
         </receiver>
 
-
         <provider
             android:name=".RecentFileProvider"
             android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true" />
-
         <provider
             android:name=".UpdateApkProvider"
             android:authorities="${applicationId}.update"
             android:exported="false"
             android:grantUriPermissions="true" />
-
     </application>
 </manifest>

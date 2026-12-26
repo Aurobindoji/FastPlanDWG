@@ -1,395 +1,247 @@
 <!doctype html>
 <html lang="hi">
 <head>
-  <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>FastPlanDWG</title>
-  <link rel="stylesheet" href="styles/app.css" />
+  <link rel="stylesheet" href="styles/app.css">
+  <script type="module" src="src/app/main.js"></script>
 </head>
 <body>
-  <!-- 1. Cinematic Blueprint CAD Animated Splash Screen (Plays 1.6s While DWG Preloads Behind It) -->
-  <div id="mSplash" class="m-splash" title="Tap to skip">
-    <div class="m-splash-grid" aria-hidden="true"></div>
-    <div class="m-splash-spacer"></div>
-    <div class="m-splash-center">
-      <div class="m-splash-stage">
-        <span class="m-splash-ring r1"></span>
-        <span class="m-splash-ring r2"></span>
-        <svg class="m-splash-dial outer" viewBox="0 0 200 200" aria-hidden="true">
-          <circle cx="100" cy="100" r="88" fill="none" stroke="rgba(56,189,248,0.34)" stroke-width="1.4" stroke-dasharray="4 7"/>
-          <circle cx="100" cy="100" r="76" fill="none" stroke="rgba(52,211,153,0.28)" stroke-width="1.2" stroke-dasharray="16 8 3 8"/>
-          <line x1="100" y1="4" x2="100" y2="18" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>
-          <line x1="100" y1="182" x2="100" y2="196" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>
-          <line x1="4" y1="100" x2="18" y2="100" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
-          <line x1="182" y1="100" x2="196" y2="100" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
-        </svg>
-        <svg class="m-splash-dial inner" viewBox="0 0 200 200" aria-hidden="true">
-          <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(251,191,36,0.32)" stroke-width="1.2" stroke-dasharray="28 18 6 18"/>
-          <circle cx="100" cy="36" r="3" fill="#fbbf24"/>
-          <circle cx="100" cy="164" r="3" fill="#38bdf8"/>
-        </svg>
-        <div class="m-splash-badge">
-          <svg class="m-splash-logo" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="dwgBg" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#0ea5e9"/>
-                <stop offset="52%" stop-color="#2563eb"/>
-                <stop offset="100%" stop-color="#1e1b4b"/>
-              </linearGradient>
-              <linearGradient id="dwgFold" x1="0" y1="1" x2="1" y2="0">
-                <stop offset="0%" stop-color="#7dd3fc"/>
-                <stop offset="100%" stop-color="#f0f9ff"/>
-              </linearGradient>
-            </defs>
-            <path d="M 48 18 L 166 18 L 220 72 L 220 214 Q 220 236 198 236 L 48 236 Q 26 236 26 214 L 26 40 Q 26 18 48 18 Z" fill="url(#dwgBg)"/>
-            <g stroke="rgba(255,255,255,0.14)" stroke-width="2">
-              <line x1="26" y1="68" x2="220" y2="68"/>
-              <line x1="26" y1="198" x2="220" y2="198"/>
-              <line x1="74" y1="18" x2="74" y2="236"/>
-              <line x1="172" y1="72" x2="172" y2="236"/>
-            </g>
-            <path d="M 166 18 L 166 64 Q 166 76 178 76 L 220 76 L 220 72 Z" fill="rgba(15,23,42,0.38)"/>
-            <path d="M 166 18 L 220 72 L 180 72 Q 166 72 166 58 Z" fill="url(#dwgFold)"/>
-            <rect x="34" y="100" width="178" height="88" rx="16" fill="rgba(9,16,34,0.42)" stroke="rgba(125,211,252,0.38)" stroke-width="2.5"/>
-            <text x="123" y="164" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Arial Black, sans-serif" font-size="60" font-weight="900" letter-spacing="2">DWG</text>
-          </svg>
-          <span class="m-splash-shine"></span>
+  <!-- Line icons, shown with a use element -->
+  <svg class="defs" aria-hidden="true">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-update" viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M21.3 8.7 8.7 21.3a2.4 2.4 0 0 1-3.4 0l-2.6-2.6a2.4 2.4 0 0 1 0-3.4L15.3 2.7a2.4 2.4 0 0 1 3.4 0l2.6 2.6a2.4 2.4 0 0 1 0 3.4zM7.5 10.5l2 2M10.5 7.5l2 2M13.5 4.5l2 2M4.5 13.5l2 2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+    <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></symbol>
+  </svg>
+
+  <canvas id="canvas"></canvas>
+
+  <!-- Home -->
+  <section id="home" class="home" hidden>
+    <header class="home-bar">
+      <button id="homeMenu" class="icon" type="button" data-t-label="menu"><svg><use href="#i-menu"/></svg></button>
+      <span class="logo">DWG</span>
+      <h1>FastPlanDWG</h1>
+      <button id="homeLang" class="lang-pill" type="button">EN</button>
+    </header>
+    <div class="home-body">
+      <div class="hero">
+        <div class="hero-title" data-t="heroTitle"></div>
+        <div class="hero-sub" data-t="heroSub"></div>
+        <div class="hero-buttons">
+          <button id="heroOpen" class="primary" type="button"><svg><use href="#i-folder"/></svg><span data-t="pickFile"></span></button>
+          <button id="heroDemo" class="ghost" type="button" data-t="demo"></button>
         </div>
       </div>
-
-      <div class="m-splash-title">FastPlanDWG</div>
-      <div class="m-splash-sub">60 FPS CAD Viewer • Precision Plans</div>
-      <div class="m-splash-pill">
-        <span class="m-splash-dot"></span>
-        <span>DWG &nbsp;•&nbsp; DXF &nbsp;•&nbsp; OFFLINE</span>
-      </div>
+      <h2 class="section" data-t="recent"></h2>
+      <div id="homeRecents" class="list"></div>
     </div>
+    <button id="homeAdd" class="fab" type="button" data-t-label="openNew"><svg><use href="#i-plus"/></svg></button>
+  </section>
 
-    <div class="m-splash-spacer"></div>
-    <div class="m-splash-foot">
-      <div class="m-splash-bar"><span></span></div>
-      <div class="m-splash-ver">v1.0.14</div>
+  <!-- Viewer: top bar -->
+  <header id="topBar" class="top-bar" hidden>
+    <div id="titleRow" class="row">
+      <button id="menu" class="icon" type="button" data-t-label="menu"><svg><use href="#i-menu"/></svg></button>
+      <span id="format" class="tag">DWG</span>
+      <div id="title" class="title"></div>
+      <button id="searchOpen" class="icon" type="button" data-t-label="search"><svg><use href="#i-search"/></svg></button>
+      <button id="shareOpen" class="icon" type="button" data-t-label="share"><svg><use href="#i-share"/></svg></button>
     </div>
-  </div>
-
-  <!-- 2. Main Full-Screen 60 FPS CAD Canvas Stage -->
-  <main id="mStage" class="m-stage">
-    <canvas id="mCanvas"></canvas>
-
-    <!-- Clean Professional Home / Empty State -->
-    <div id="mHome" class="m-home hidden">
-      <div class="m-home-hdr">
-        <button id="mHomeMenu" class="m-icon-btn" type="button" aria-label="Menu">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-        </button>
-        <span class="logo-dwg">DWG</span>
-        <h1>FastPlanDWG</h1>
-        <button id="mHomeLangBtn" class="m-lang-pill" type="button">हिन्दी / EN</button>
-      </div>
-
-      <div class="m-home-body">
-        <div class="m-hero-card">
-          <div class="m-hero-copy">
-            <div id="mHeroTitle" class="m-hero-title">DWG / DXF ड्रॉइंग खोलें</div>
-            <div id="mHeroSub" class="m-hero-sub">AutoCAD R13–R2018+ • 100% ऑफ़लाइन • 60 FPS</div>
-          </div>
-          <div class="m-hero-btns">
-            <button id="mBtnHeroOpen" class="m-btn-primary m-hero-cta" type="button">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-              <span id="mHeroOpenLbl">फ़ाइल चुनें</span>
-            </button>
-            <button id="mBtnDemoPlan" class="m-btn-ghost m-hero-demo" type="button">
-              <span id="mHeroDemoLbl">डेमो प्लान देखें</span>
-            </button>
-          </div>
-        </div>
-
-        <div id="mHomeSecTitle" class="m-home-sec">हाल की फ़ाइलें</div>
-        <div id="mHomeRecents" class="m-recent-list"></div>
-      </div>
-
-      <button id="mFabOpen" class="m-fab" type="button" aria-label="Open DWG or DXF">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      </button>
-    </div>
-
-    <!-- Subtle Progress / Loading Pill -->
-    <div id="mBusy" class="m-busy hidden">
-      <span class="m-spinner"></span>
-      <span id="mBusyText">ड्रॉइंग लोड हो रही है…</span>
-    </div>
-  </main>
-
-  <!-- 3. Minimal Smartphone Top App Bar (☰ + Filename + 🔍 Search + Share) -->
-  <header id="mTopBar" class="m-top-bar hidden">
-    <div id="mNormalRow" class="m-row">
-      <button id="mBtnMenu" class="m-icon-btn" type="button" aria-label="Menu">
-        <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-      </button>
-      <div class="m-title-wrap">
-        <span id="mFmtTag" class="m-fmt-tag">DWG</span>
-        <div id="mDocTitle" class="m-doc-title">Drawing.dwg</div>
-      </div>
-      <button id="mBtnSearch" class="m-icon-btn" type="button" aria-label="Search">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      </button>
-      <button id="mBtnShare" class="m-icon-btn" type="button" aria-label="Share">
-        <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-      </button>
-    </div>
-
-    <div id="mSearchRow" class="m-row hidden">
-      <button id="mBtnSearchClose" class="m-icon-btn" type="button" aria-label="Close Search">
-        <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-      </button>
-      <input id="mSearchInput" class="m-search-inp" type="text" placeholder="टेक्स्ट / लेबल खोजें…" autocomplete="off" />
-      <span id="mSearchCount" class="m-search-cnt"></span>
-      <button id="mBtnSearchPrev" class="m-sm-btn" type="button" aria-label="Previous">▲</button>
-      <button id="mBtnSearchNext" class="m-sm-btn" type="button" aria-label="Next">▼</button>
-      <button id="mBtnSearchClear" class="m-sm-btn" type="button" aria-label="Clear">✕</button>
+    <div id="searchRow" class="row" hidden>
+      <button id="searchClose" class="icon" type="button" data-t-label="close"><svg><use href="#i-back"/></svg></button>
+      <input id="searchInput" class="field" type="search" enterkeyhint="search" autocomplete="off" data-t-hint="searchHint">
+      <span id="searchCount" class="count"></span>
+      <button id="searchPrev" class="small" type="button" data-t-label="previous"><svg><use href="#i-up"/></svg></button>
+      <button id="searchNext" class="small" type="button" data-t-label="next"><svg><use href="#i-down"/></svg></button>
     </div>
   </header>
 
-  <!-- 4. Floating Measure HUD Bar (Appears cleanly below Top Bar when Measure is Active) -->
-  <div id="mMeasureHud" class="m-measure-hud hidden">
-    <div class="m-mh-top">
-      <div class="m-mh-modes">
-        <button id="mBtnMeasDist" class="m-pill-btn active" type="button">दूरी</button>
-        <button id="mBtnMeasArea" class="m-pill-btn" type="button">क्षेत्रफल</button>
-        <button id="mBtnMeasSnap" class="m-pill-btn snap-on" type="button">Snap</button>
+  <!-- Viewer: measuring -->
+  <section id="measureBar" class="measure-bar" hidden>
+    <div class="row between">
+      <div class="row">
+        <button id="modeDistance" class="chip" type="button" data-t="distance"></button>
+        <button id="modeArea" class="chip" type="button" data-t="area"></button>
+        <button id="modeSnap" class="chip green" type="button" data-t="snap"></button>
       </div>
-      <select id="mMeasUnit" class="m-unit-sel" aria-label="Units">
+      <select id="measureUnit" class="select" data-t-label="units">
         <option value="auto">Auto</option>
-        <option value="m">m</option>
-        <option value="mm">mm</option>
-        <option value="cm">cm</option>
-        <option value="ft">ft</option>
-        <option value="in">in</option>
+        <option>m</option>
+        <option>mm</option>
+        <option>cm</option>
+        <option>ft</option>
+        <option>in</option>
       </select>
     </div>
-    <div class="m-mh-readout">
-      <div id="mMeasValue" class="m-mh-val">मापने के लिए कैनवास पर टैप करें</div>
-      <div class="m-mh-acts">
-        <button id="mBtnMeasUndo" class="m-xs-btn" type="button" title="Undo">↩</button>
-        <button id="mBtnMeasClear" class="m-xs-btn" type="button" title="Clear">🗑</button>
-        <button id="mBtnMeasClose" class="m-xs-btn close" type="button" title="Close">✕</button>
+    <div class="row between readout">
+      <output id="measureValue"></output>
+      <div class="row">
+        <button id="measureUndo" class="small" type="button" data-t-label="undo"><svg><use href="#i-undo"/></svg></button>
+        <button id="measureClear" class="small" type="button" data-t-label="clear"><svg><use href="#i-trash"/></svg></button>
+        <button id="measureClose" class="small red" type="button" data-t-label="close"><svg><use href="#i-close"/></svg></button>
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- 4B. Floating North Compass Pill (Auto-appears when map is rotated; 1-tap resets to 0°) -->
-  <button id="mCompassPill" class="m-compass-pill hidden" type="button" title="Reset North (0°)">
-    <svg id="mCompassNeedle" viewBox="0 0 24 24" aria-hidden="true">
-      <polygon points="12,3 15.2,12 12,10.5 8.8,12" fill="#f43f5e"/>
-      <polygon points="12,21 15.2,12 12,13.5 8.8,12" fill="#cbd5e1"/>
-      <circle cx="12" cy="12" r="1.4" fill="#ffffff"/>
-    </svg>
-    <span id="mCompassDeg">0°</span>
+  <button id="compass" class="compass" type="button" data-t-label="northUp" hidden>
+    <svg id="needle" viewBox="0 0 24 24"><path fill="#f43f5e" d="M12 3l3.2 9L12 10.5 8.8 12z"/><path fill="#cbd5e1" d="M12 21l3.2-9-3.2 1.5L8.8 12z"/></svg>
+    <span id="compassValue">0°</span>
   </button>
 
-  <!-- 5. Floating Glassmorphic Bottom CAD Dock (Layers • Measure • Theme • Fit • Layout) -->
-  <nav id="mBottomDock" class="m-bottom-dock hidden" aria-label="CAD Tools">
-    <button id="mToolLayers" class="m-dock-btn" type="button">
-      <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-      <span id="mLblLayers">लेयर्स</span>
-      <span id="mLayersBadge" class="m-dock-badge hidden"></span>
-    </button>
-    <button id="mToolMeasure" class="m-dock-btn" type="button">
-      <svg viewBox="0 0 24 24"><path d="M21.3 8.7 8.7 21.3c-1 1-2.5 1-3.4 0l-2.6-2.6c-1-1-1-2.5 0-3.4L15.3 2.7c1-1 2.5-1 3.4 0l2.6 2.6c1 1 1 2.5 0 3.4Z"/><path d="m7.5 10.5 2 2"/><path d="m10.5 7.5 2 2"/><path d="m13.5 4.5 2 2"/><path d="m4.5 13.5 2 2"/></svg>
-      <span id="mLblMeasure">मापें</span>
-    </button>
-    <button id="mToolTheme" class="m-dock-btn" type="button">
-      <svg id="mThemeIcon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-      <span id="mLblTheme">थीम</span>
-    </button>
-    <button id="mToolFit" class="m-dock-btn" type="button">
-      <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-      <span id="mLblFit">फ़िट</span>
-    </button>
-    <button id="mToolLayout" class="m-dock-btn" type="button">
-      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
-      <span id="mLblLayout">Model</span>
-    </button>
+  <!-- Viewer: tools -->
+  <nav id="dock" class="dock" hidden>
+    <button id="toolLayers" type="button"><svg><use href="#i-layers"/></svg><span data-t="layers"></span><b id="layersBadge" hidden></b></button>
+    <button id="toolMeasure" type="button"><svg><use href="#i-ruler"/></svg><span data-t="measure"></span></button>
+    <button id="toolTheme" type="button"><svg><use id="themeIcon" href="#i-sun"/></svg><span id="themeName"></span></button>
+    <button id="toolFit" type="button"><svg><use href="#i-fit"/></svg><span data-t="fit"></span></button>
+    <button id="toolLayout" type="button"><svg><use href="#i-layout"/></svg><span id="layoutName">Model</span></button>
   </nav>
 
-  <!-- 6. Left Slide-In Drawer (☰) -->
-  <div id="mDrawerBackdrop" class="m-drawer-backdrop hidden"></div>
-  <aside id="mDrawer" class="m-drawer" aria-hidden="true">
-    <div class="m-drawer-hdr">
-      <span class="logo-dwg">DWG</span>
-      <span class="m-drawer-brand">FastPlanDWG</span>
-      <button id="mBtnDrawerClose" class="m-icon-btn" type="button" aria-label="Close">
-        <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-    </div>
-
-    <div class="m-drawer-actions">
-      <button id="mBtnDrawerOpen" class="m-open-btn" type="button">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        <span id="mDrawerOpenLbl">नई DWG / DXF खोलें</span>
-      </button>
-      <button id="mBtnDrawerInfo" class="m-drawer-sub-btn hidden" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-        <span id="mDrawerInfoLbl">ड्रॉइंग जानकारी</span>
-      </button>
-
-      <!-- 360° Map Rotation Control inside Drawer -->
-      <div id="mDrawerRotateCard" class="m-rot-card hidden">
-        <div class="m-rot-hdr">
-          <span id="mDrawerRotLbl" class="m-rot-lbl">नक्शा घुमाएँ (360°)</span>
-          <span id="mRotVal" class="m-rot-val">0°</span>
+  <!-- Drawer -->
+  <div id="drawerShade" class="shade" hidden></div>
+  <aside id="drawer" class="drawer" inert>
+    <header class="drawer-bar">
+      <span class="logo">DWG</span>
+      <strong>FastPlanDWG</strong>
+      <button id="drawerClose" class="icon" type="button" data-t-label="close"><svg><use href="#i-close"/></svg></button>
+    </header>
+    <div class="drawer-top">
+      <button id="drawerOpen" class="primary" type="button"><svg><use href="#i-plus"/></svg><span data-t="openNew"></span></button>
+      <button id="drawerInfo" class="ghost viewer-only" type="button"><svg><use href="#i-info"/></svg><span data-t="info"></span></button>
+      <div class="turn viewer-only">
+        <div class="row between"><span data-t="rotate"></span><b id="turnValue">0°</b></div>
+        <div class="turn-buttons">
+          <button type="button" data-turn="-90">↺ 90°</button>
+          <button type="button" data-turn="90">↻ 90°</button>
+          <button type="button" data-turn="180">180°</button>
+          <button type="button" data-turn="0">0°</button>
         </div>
-        <div class="m-rot-btns">
-          <button id="mBtnRotL90" class="m-rot-btn" type="button">↺ 90°</button>
-          <button id="mBtnRotR90" class="m-rot-btn" type="button">↻ 90°</button>
-          <button id="mBtnRot180" class="m-rot-btn" type="button">180°</button>
-          <button id="mBtnRotReset" class="m-rot-btn reset" type="button">0°</button>
-        </div>
-        <input id="mRotSlider" class="m-rot-slider" type="range" min="0" max="360" step="1" value="0" aria-label="Rotate 360 degrees" />
+        <input id="turnSlider" type="range" min="0" max="359" step="1" value="0" data-t-label="rotate">
       </div>
     </div>
-
-    <div id="mDrawerSecTitle" class="m-drawer-sec">हाल की फ़ाइलें</div>
-    <div id="mDrawerRecents" class="m-drawer-list"></div>
-
-    <div class="m-drawer-foot">
-      <button id="mBtnShareApp" class="m-update-btn" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-        <span id="mShareAppLbl">ऐप शेयर करें</span>
-      </button>
-      <button id="mBtnAbout" class="m-update-btn" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-        <span id="mAboutLbl">ऐप के बारे में</span>
-      </button>
-      <button id="mBtnUpdate" class="m-update-btn" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-        <span id="mUpdateLbl">अपडेट जाँचें</span>
-        <span id="mUpdateVer" class="m-update-ver">v1.0.14</span>
-      </button>
-      <div class="m-lang-row">
-        <span id="mLangLabel" class="m-lang-lbl">भाषा</span>
-        <div class="m-lang-seg">
-          <button id="mLangHi" type="button" class="active">हिन्दी</button>
-          <button id="mLangEn" type="button">English</button>
-        </div>
+    <h2 class="section" data-t="recent"></h2>
+    <div id="drawerRecents" class="list grow"></div>
+    <footer class="drawer-foot">
+      <button id="drawerShare" class="item" type="button"><svg><use href="#i-share"/></svg><span data-t="shareApp"></span></button>
+      <button id="drawerAbout" class="item" type="button"><svg><use href="#i-info"/></svg><span data-t="about"></span></button>
+      <button id="drawerUpdate" class="item" type="button"><svg><use href="#i-update"/></svg><span data-t="checkUpdate"></span><b class="app-version"></b></button>
+      <div class="row between lang">
+        <span data-t="language"></span>
+        <div class="switch"><button id="langHi" type="button">हिन्दी</button><button id="langEn" type="button">English</button></div>
       </div>
-    </div>
+    </footer>
   </aside>
 
-  <!-- 7. Layers Bottom Sheet -->
-  <div id="mLayersSheet" class="m-sheet-backdrop hidden">
-    <div class="m-bottom-sheet">
-      <div class="m-sheet-handle"></div>
-      <div class="m-sheet-hdr">
-        <div>
-          <h3 id="mLayersTitle">लेयर्स (Layers)</h3>
-          <div id="mLayersSummary" class="m-sheet-sub">0 / 0 चालू</div>
-        </div>
-        <button id="mBtnLayersClose" class="m-icon-btn" type="button" aria-label="Close">
-          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
+  <!-- Sheets: closed by their shade, a [data-close] button or Android's Back -->
+  <div id="layersSheet" class="sheet bottom" hidden>
+    <div class="panel">
+      <div class="row between">
+        <div><h3 data-t="layers"></h3><small id="layersSummary"></small></div>
+        <button class="icon" type="button" data-close data-t-label="close"><svg><use href="#i-close"/></svg></button>
       </div>
-      <div class="m-sheet-tools">
-        <input id="mLayerSearch" class="m-sheet-search" type="text" placeholder="लेयर खोजें…" autocomplete="off" />
-        <button id="mBtnLayersAllOn" class="m-chip-btn" type="button">सभी चालू</button>
-        <button id="mBtnLayersAllOff" class="m-chip-btn" type="button">सभी बंद</button>
+      <div class="row">
+        <input id="layerSearch" class="field" type="search" autocomplete="off" data-t-hint="layerHint">
+        <button id="layersAllOn" class="chip" type="button" data-t="allOn"></button>
+        <button id="layersAllOff" class="chip" type="button" data-t="allOff"></button>
       </div>
-      <div id="mLayersList" class="m-sheet-list"></div>
+      <div id="layerList" class="list grow"></div>
     </div>
   </div>
 
-  <!-- 8. Layouts Switcher Bottom Sheet -->
-  <div id="mLayoutSheet" class="m-sheet-backdrop hidden">
-    <div class="m-bottom-sheet compact">
-      <div class="m-sheet-handle"></div>
-      <div class="m-sheet-hdr">
-        <h3 id="mLayoutSheetTitle">मॉडल और लेआउट (Layouts)</h3>
-        <button id="mBtnLayoutClose" class="m-icon-btn" type="button" aria-label="Close">
-          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
+  <div id="layoutSheet" class="sheet bottom" hidden>
+    <div class="panel">
+      <div class="row between">
+        <h3 data-t="layouts"></h3>
+        <button class="icon" type="button" data-close data-t-label="close"><svg><use href="#i-close"/></svg></button>
       </div>
-      <div id="mLayoutList" class="m-sheet-list"></div>
+      <div id="layoutList" class="list grow"></div>
     </div>
   </div>
 
-  <!-- 9. Drawing Info Modal -->
-  <div id="mInfoSheet" class="m-modal-backdrop hidden">
-    <div class="m-modal-card">
-      <h3 id="mInfoTitle">ड्रॉइंग जानकारी</h3>
-      <div id="mInfoBody" class="m-info-grid"></div>
-      <div class="m-modal-actions">
-        <button id="mInfoClose" class="m-btn-primary" type="button">ठीक है</button>
-      </div>
+  <div id="infoSheet" class="sheet" hidden>
+    <div class="panel">
+      <h3 data-t="info"></h3>
+      <dl id="infoList"></dl>
+      <div class="actions"><button class="primary" type="button" data-close data-t="ok"></button></div>
     </div>
   </div>
 
-  <!-- Share: this drawing or the app itself (APK) -->
-  <div id="mShareSheet" class="m-modal-backdrop hidden">
-    <div class="m-modal-card">
-      <h3 id="mShareTitle">शेयर करें</h3>
-      <div class="m-share-opts">
-        <button id="mShareDoc" class="m-update-btn" type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span id="mShareDocLbl">यह ड्रॉइंग शेयर करें</span>
-        </button>
-        <button id="mShareApp" class="m-update-btn" type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-          <span id="mShareAppSheetLbl">FastPlanDWG ऐप (APK) शेयर करें</span>
-        </button>
-      </div>
-      <div class="m-modal-actions">
-        <button id="mShareCancel" class="m-btn-ghost" type="button">रद्द करें</button>
+  <div id="shareSheet" class="sheet" hidden>
+    <div class="panel">
+      <h3 data-t="share"></h3>
+      <button id="shareDrawing" class="item" type="button"><svg><use href="#i-file"/></svg><span data-t="shareDrawing"></span></button>
+      <button id="shareApk" class="item" type="button"><svg><use href="#i-share"/></svg><span data-t="shareApk"></span></button>
+      <div class="actions"><button class="ghost" type="button" data-close data-t="cancel"></button></div>
+    </div>
+  </div>
+
+  <div id="updateSheet" class="sheet" hidden>
+    <div class="panel">
+      <h3 data-t="update"></h3>
+      <p id="updateText"></p>
+      <progress id="updateProgress" max="100" value="0" hidden></progress>
+      <div class="actions">
+        <button class="ghost" type="button" data-close data-t="close"></button>
+        <button id="updateInstall" class="primary" type="button" hidden></button>
       </div>
     </div>
   </div>
 
-  <!-- 10. Check for Updates Modal -->
-  <div id="mUpdateSheet" class="m-modal-backdrop hidden">
-    <div class="m-modal-card">
-      <h3 id="mUpdTitle">ऐप अपडेट</h3>
-      <div id="mUpdBody" class="m-upd-body"></div>
-      <div id="mUpdProg" class="m-upd-prog hidden">
-        <div class="m-upd-bar"><i id="mUpdBarFill"></i></div>
-        <div id="mUpdStatus" class="m-upd-status"></div>
-      </div>
-      <div class="m-modal-actions">
-        <button id="mUpdClose" class="m-btn-ghost" type="button">बंद करें</button>
-        <button id="mUpdDownload" class="m-btn-primary hidden" type="button">अपडेट करें</button>
-      </div>
+  <div id="aboutSheet" class="sheet" hidden>
+    <div class="panel">
+      <div class="row"><span class="logo">DWG</span><div><h3>FastPlanDWG</h3><small class="app-version"></small></div></div>
+      <p data-t="aboutText"></p>
+      <div class="trust" data-t="trust"></div>
+      <h4 data-t="otherApps"></h4>
+      <div id="otherApps" class="list"></div>
+      <small>GNU LibreDWG • GPL-3.0-or-later</small>
+      <div class="actions"><button class="primary" type="button" data-close data-t="close"></button></div>
     </div>
   </div>
 
-  <!-- 11. About App & Other Offline Apps Modal -->
-  <div id="mAboutSheet" class="m-modal-backdrop hidden">
-    <div class="m-modal-card m-about-card">
-      <div class="m-about-hdr">
-        <span class="logo-dwg">DWG</span>
-        <div>
-          <h3 id="mAboutTitle" style="margin:0">FastPlanDWG</h3>
-          <div id="mAboutVer" class="m-about-ver">v1.0.14</div>
-        </div>
-      </div>
-      <div id="mAboutDesc" class="m-about-desc"></div>
-      <div id="mAboutTrust" class="m-trust-pill">100% ऑफ़लाइन • शून्य ट्रैकिंग • शून्य विज्ञापन</div>
-      <div id="mOtherAppsHdr" class="m-other-hdr">अन्य ऐप्स भी देखें</div>
-      <div id="mOtherAppsList" class="m-other-list"></div>
-      <div class="m-modal-actions" style="margin-top:12px">
-        <button id="mAboutClose" class="m-btn-primary" type="button">बंद करें</button>
-      </div>
-    </div>
+  <div id="busy" class="busy" role="status" hidden>
+    <span class="spinner"></span>
+    <span id="busyText"></span>
+    <button id="busyCancel" class="chip" type="button" data-t="cancel"></button>
   </div>
+  <div id="toast" class="toast" role="status"></div>
+  <input id="fileInput" type="file" accept=".dwg,.dxf" hidden>
 
-  <input id="mFileInput" type="file" accept=".dwg,.dxf,application/acad,image/vnd.dwg,application/dxf,*/*" style="display:none" />
-  <div id="mToast" class="m-toast"></div>
-
-  <!-- Modular Offline CAD Engine & Mobile Controller -->
-  <script src="src/cad_aci.js"></script>
-  <script src="src/dxf_parser.js"></script>
-  <script src="src/cad_geometry.js"></script>
-  <script src="src/dwg_loader.js"></script>
-  <script src="src/scene_cache.js"></script>
-  <script src="src/cad_renderer.js"></script>
-  <script src="src/mobile_app.js"></script>
+  <div id="splash" class="splash">
+    <svg class="splash-logo" viewBox="0 0 256 256" aria-hidden="true">
+      <defs>
+        <linearGradient id="gBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0ea5e9"/><stop offset=".52" stop-color="#2563eb"/><stop offset="1" stop-color="#1e1b4b"/></linearGradient>
+        <linearGradient id="gFold" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#f0f9ff"/></linearGradient>
+      </defs>
+      <path fill="url(#gBody)" d="M48 18h118l54 54v142q0 22-22 22H48q-22 0-22-22V40q0-22 22-22z"/>
+      <path stroke="rgba(255,255,255,.14)" stroke-width="2" d="M26 68h194M26 198h194M74 18v218M172 72v164"/>
+      <path fill="url(#gFold)" d="m166 18 54 54h-40q-14 0-14-14z"/>
+      <rect x="34" y="100" width="178" height="88" rx="16" fill="rgba(9,16,34,.42)" stroke="rgba(125,211,252,.38)" stroke-width="2.5"/>
+      <text x="123" y="164" text-anchor="middle" fill="#fff" font-size="60" font-weight="900" letter-spacing="2">DWG</text>
+    </svg>
+    <div class="splash-title">FastPlanDWG</div>
+    <div class="splash-pill">DWG • DXF • OFFLINE</div>
+    <small class="app-version"></small>
+  </div>
 </body>
 </html>

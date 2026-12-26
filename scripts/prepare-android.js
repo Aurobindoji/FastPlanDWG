@@ -1,46 +1,28 @@
-/* FastPlanDWG — Stages minimal offline runtime assets into Android assets/www */
-const fs = require('fs');
-const path = require('path');
+// Copies exactly the files the app needs into android/app/src/main/assets/www.
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-const ROOT = path.resolve(__dirname, '..');
-const WWW = path.join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'www');
+import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-function cleanDir(dir) {
-  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
-}
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const www = join(root, 'android/app/src/main/assets/www');
+const engine = join(root, 'node_modules/@mlightcad/libredwg-web');
+const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
-function copyFile(srcRel, dstRel) {
-  const src = path.join(ROOT, srcRel);
-  const dst = path.join(WWW, dstRel || srcRel);
-  if (!fs.existsSync(src)) {
-    throw new Error(`Missing required asset: ${src}`);
-  }
-  fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.copyFileSync(src, dst);
-}
+const wanted = json(join(root, 'package.json')).dependencies['@mlightcad/libredwg-web'];
+const found = json(join(engine, 'package.json')).version;
+if (found !== wanted) throw new Error(`LibreDWG ${found} is installed but ${wanted} is required. Run: npm ci`);
 
-cleanDir(WWW);
-
-copyFile('index.html', 'index.html');
-copyFile('styles/app.css', 'styles/app.css');
-
-const srcFiles = [
-  'src/cad_aci.js',
-  'src/dxf_parser.js',
-  'src/cad_geometry.js',
-  'src/dwg_worker.js',
-  'src/dwg_loader.js',
-  'src/scene_cache.js',
-  'src/cad_renderer.js',
-  'src/mobile_app.js'
-];
-for (const f of srcFiles) copyFile(f, f);
-
-// Stage GNU LibreDWG WASM runtime preserving exact ../wasm/libredwg-web.js relative path
-const libPkg = 'node_modules/@mlightcad/libredwg-web';
-copyFile(`${libPkg}/dist/libredwg-web.js`, 'vendor/dist/libredwg-web.js');
-copyFile(`${libPkg}/wasm/libredwg-web.js`, 'vendor/wasm/libredwg-web.js');
-copyFile(`${libPkg}/wasm/libredwg-web.wasm`, 'vendor/wasm/libredwg-web.wasm');
-
-console.log(`[prepare:android] Staged clean FastPlanDWG assets to ${WWW}`);
+rmSync(www, { recursive: true, force: true });
+mkdirSync(www, { recursive: true });
+const files = {
+  'index.html': join(root, 'index.html'),
+  styles: join(root, 'styles'),
+  src: join(root, 'src'),
+  'vendor/dist/libredwg-web.js': join(engine, 'dist/libredwg-web.js'),
+  'vendor/wasm/libredwg-web.js': join(engine, 'wasm/libredwg-web.js'),
+  'vendor/wasm/libredwg-web.wasm': join(engine, 'wasm/libredwg-web.wasm')
+};
+for (const [to, from] of Object.entries(files)) cpSync(from, join(www, to), { recursive: true });
+console.log(`Web files are ready in ${www}`);

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">FastPlanDWG</string>
+    <string name="cannot_open">This file cannot be opened</string>
+    <string name="cannot_share">Could not share</string>
+    <string name="no_app">No app found for this</string>
+    <string name="no_file_picker">No file picker found on this phone</string>
+    <string name="no_webview">Please install or update Android System WebView from the Play Store</string>
+    <string name="page_crashed">The drawing needed more memory than the phone has</string>
+    <string name="share">Share</string>
+</resources>

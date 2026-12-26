@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cannot_open">यह फ़ाइल नहीं खोली जा सकती</string>
+    <string name="cannot_share">शेयर नहीं हो सका</string>
+    <string name="no_app">इसके लिए कोई ऐप नहीं मिला</string>
+    <string name="no_file_picker">फ़ोन में फ़ाइल चुनने वाला ऐप नहीं मिला</string>
+    <string name="no_webview">कृपया Play Store से Android System WebView इंस्टॉल या अपडेट करें</string>
+    <string name="page_crashed">इस ड्रॉइंग के लिए फ़ोन की मेमोरी कम पड़ गई</string>
+    <string name="share">शेयर करें</string>
+</resources>
